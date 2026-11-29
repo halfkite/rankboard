@@ -53,7 +53,9 @@ jobs:
           if ($artifacts[0].Name -match '\+fabric-neoforge') { throw 'The artifact name must not contain the loader suffix.' }
           $versionLine = Get-Content gradle.properties | Where-Object { $_ -match '^mod_version=' } | Select-Object -First 1
           $expected = ($versionLine -split '=', 2)[1].Trim()
-          if ($artifacts[0].Name -notlike "rankboard-$expected+mc1.21-26.3+*.jar") { throw "Unexpected filename: $($artifacts[0].Name)" }
+          if ($artifacts[0].Name -ne "rankboard-$expected+mc1.21-26.3.jar") { throw "Unexpected filename: $($artifacts[0].Name)" }
+          python scripts/check-unified-layout.py $artifacts[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Unified layout check failed.' }
           $output = Join-Path $env:RUNNER_TEMP 'rankboard-runtime-selection-tests'
           New-Item -ItemType Directory -Path $output | Out-Null
           javac --release 21 -cp $artifacts[0].FullName -d $output tests/java/cn/bamgdam/rankboardtest/UnifiedRuntimeSelectionTest.java

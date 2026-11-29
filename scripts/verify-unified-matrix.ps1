@@ -8,7 +8,7 @@ if (-not $versionLine) { throw 'mod_version is missing from gradle.properties.' 
 $modVersion = ($versionLine -split '=', 2)[1].Trim()
 if (-not $Artifact) {
     $candidate = Get-ChildItem mod-builds -Directory | Sort-Object Name -Descending |
-        ForEach-Object { Get-ChildItem $_.FullName -File -Filter "rankboard-$modVersion+mc1.21-26.3+*.jar" } |
+        ForEach-Object { Get-ChildItem $_.FullName -File -Filter "rankboard-$modVersion+mc1.21-26.3*.jar" } |
         Select-Object -First 1
     if (-not $candidate) { throw "No archived unified artifact for $modVersion was found." }
     $Artifact = $candidate.FullName

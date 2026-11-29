@@ -23,9 +23,13 @@ if ($Offline) { $arguments += '--offline' }
 if ($Java21Home) {
     $arguments += "-Dorg.gradle.java.installations.paths=$((Resolve-Path -LiteralPath $Java21Home).Path)"
 }
+$libsDir = Join-Path $project 'unified/build/libs'
+if (Test-Path -LiteralPath $libsDir) {
+    Get-ChildItem $libsDir -File -Filter 'rankboard-*.jar' | Remove-Item -Force
+}
 & $gradle @arguments
 if ($LASTEXITCODE -ne 0) { throw "Unified build failed with exit code $LASTEXITCODE" }
-$artifact = Get-ChildItem (Join-Path $project 'unified/build/libs') -File -Filter "rankboard-$ModVersion+mc1.21-26.3+*.jar" |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$artifact = Get-ChildItem $libsDir -File -Filter "rankboard-$ModVersion+mc1.21-26.3.jar" |
+    Select-Object -First 1
 if (-not $artifact) { throw 'The unified distributable was not produced' }
 Write-Output "Unified artifact: $($artifact.FullName)"

@@ -1,6 +1,6 @@
-name: Publish RankBoard Fabric
+name: Publish RankBoard
 
-run-name: Publish RankBoard Fabric ${{ github.event.release.tag_name || inputs.tag }}
+run-name: Publish RankBoard ${{ github.event.release.tag_name || inputs.tag }}
 
 on:
   release:
@@ -12,26 +12,22 @@ on:
         required: true
         type: string
       destinations:
-        description: External publication targets
+        description: Publication targets
         required: false
         type: choice
         default: all
         options:
           - all
+          - github
           - modrinth
           - curseforge
-      versions:
-        description: Fabric targets to rebuild (1.21.x, 26.x; comma-separated or all)
-        required: false
-        type: string
-        default: all
 
 permissions:
   actions: read
   contents: write
 
 concurrency:
-  group: publish-fabric-${{ github.event.release.tag_name || inputs.tag }}
+  group: publish-rankboard-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -43,7 +39,6 @@ jobs:
       version: ${{ steps.metadata.outputs.version }}
       version_type: ${{ steps.metadata.outputs.version_type }}
       destinations: ${{ steps.metadata.outputs.destinations }}
-      versions: ${{ steps.metadata.outputs.versions }}
     steps:
       - name: Resolve Release metadata
         id: metadata
@@ -53,39 +48,24 @@ jobs:
           EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_DESTINATIONS: ${{ inputs.destinations }}
-          INPUT_VERSIONS: ${{ inputs.versions }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="$EVENT_TAG"
           destinations="$INPUT_DESTINATIONS"
-          versions="$INPUT_VERSIONS"
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
           else
             destinations="all"
-            versions="all"
           fi
           if [[ -z "$tag" ]]; then
             echo "Release tag is empty" >&2
             exit 1
           fi
           destinations="${destinations:-all}"
-          versions="${versions:-all}"
-          versions="${versions// /}"
-          if [[ "$versions" != "all" ]]; then
-            IFS=',' read -ra requested <<< "$versions"
-            for target in "${requested[@]}"; do
-              case "$target" in
-                1.21.x|26.x) ;;
-                *) echo "Unsupported release family '$target'; use 1.21.x,26.x or all." >&2; exit 1 ;;
-              esac
-            done
-          fi
 
           version="$tag"
           version="${version#release-}"
-          version="${version#fabric-}"
           version="${version#v}"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
             echo "Could not derive a semantic version from tag '$tag'." >&2
@@ -102,134 +82,226 @@ jobs:
             echo "version=$version"
             echo "version_type=$version_type"
             echo "destinations=$destinations"
-            echo "versions=$versions"
           } >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build Fabric ${{ matrix.target }}
+    name: Build unified Fabric + NeoForge JAR
     needs: inspect
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - target: 1.21.x
-            java: '25'
-          - target: 26.x
-            java: '25'
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.inspect.outputs.tag }}
           fetch-depth: 1
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: ${{ matrix.java }}
+          java-version: '25'
           cache: gradle
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - uses: gradle/actions/setup-gradle@v4
+
       - name: Check cross-version feature parity
         run: python scripts/check-feature-parity.py
-      - name: Build one direct Fabric family JAR
-        if: ${{ needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target)) }}
+
+      - name: Build unified RankBoard JAR
         shell: pwsh
         env:
           VERSION: ${{ needs.inspect.outputs.version }}
-          TARGET: ${{ matrix.target }}
-        run: ./scripts/build-direct-fabric.ps1 -Target $env:TARGET -OutputDirectory release -ModVersion $env:VERSION
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_25_X64
+          ./scripts/build-unified.ps1 -ModVersion $env:VERSION -Java21Home $env:JAVA_HOME_21_X64
+
+      - name: Verify unified JAR filename, layout, and runtime selection
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.inspect.outputs.version }}
+        run: |
+          $artifacts = @(Get-ChildItem unified/build/libs -Filter 'rankboard-*.jar' -File)
+          if ($artifacts.Count -ne 1) { throw "Expected exactly one JAR, found $($artifacts.Count)." }
+          $expectedName = "rankboard-$($env:VERSION)+mc1.21-26.3.jar"
+          if ($artifacts[0].Name -ne $expectedName) { throw "Expected $expectedName, got $($artifacts[0].Name)" }
+          python scripts/check-unified-layout.py $artifacts[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Unified layout check failed.' }
+          $output = Join-Path $env:RUNNER_TEMP 'rankboard-runtime-selection-tests'
+          New-Item -ItemType Directory -Path $output | Out-Null
+          javac --release 21 -cp $artifacts[0].FullName -d $output tests/java/cn/bamgdam/rankboardtest/UnifiedRuntimeSelectionTest.java
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to compile UnifiedRuntimeSelectionTest.' }
+          $classpath = "$($artifacts[0].FullName)$([IO.Path]::PathSeparator)$output"
+          java -cp $classpath cn.bamgdam.rankboardtest.UnifiedRuntimeSelectionTest
+          if ($LASTEXITCODE -ne 0) { throw 'UnifiedRuntimeSelectionTest failed.' }
+
       - name: Reject embedded per-version variants
-        if: ${{ needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target)) }}
         shell: bash
         run: |
-          if unzip -Z1 release/*.jar | grep -q '^META-INF/jars/'; then
+          if unzip -Z1 unified/build/libs/rankboard-*.jar | grep -q '^META-INF/jars/'; then
             echo 'Embedded per-version JARs are not allowed.' >&2
             exit 1
           fi
+
+      - name: Run flight-distance math regression
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/rankboard-flight-distance-tests"
+          mkdir -p "$output"
+          javac --release 21 -d "$output" \
+            src/main/java/cn/bamgdam/rankboard/FlightDistanceMath.java \
+            tests/java/cn/bamgdam/rankboard/FlightDistanceMathTest.java
+          java -cp "$output" cn.bamgdam.rankboard.FlightDistanceMathTest
+
+      - name: Run permission API regression
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/rankboard-permission-tests"
+          mkdir -p "$output"
+          javac --release 21 -d "$output" \
+            src/mojmap/java/cn/bamgdam/rankboard/CommandPermissionSupport.java \
+            tests/java/cn/bamgdam/rankboardtest/fixture/PermissionSourceFixture.java \
+            tests/java/cn/bamgdam/rankboard/CommandPermissionSupportTest.java
+          java -cp "$output" cn.bamgdam.rankboard.CommandPermissionSupportTest
+
+      - name: Stage unified JAR and release notes
+        shell: bash
+        env:
+          VERSION: ${{ needs.inspect.outputs.version }}
+          RELEASE_TAG: ${{ needs.inspect.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "unified/build/libs/rankboard-${VERSION}+mc1.21-26.3.jar" dist/
+          python - <<'PY'
+          import os, pathlib, re
+
+          version = os.environ["VERSION"]
+          changelog_path = pathlib.Path("CHANGELOG.md")
+          notes = ""
+          if changelog_path.is_file():
+              text = changelog_path.read_text(encoding="utf-8-sig")
+              pattern = re.compile(
+                  r"^##\s+" + re.escape(version) + r"\b.*?(?=^##\s+|\Z)",
+                  re.MULTILINE | re.DOTALL,
+              )
+              match = pattern.search(text)
+              if match:
+                  notes = match.group(0).strip() + "\n"
+          if notes:
+              pathlib.Path("dist/release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+          if [[ ! -s dist/release-notes.md ]]; then
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > dist/release-notes.md || true
+          fi
+          if [[ ! -s dist/release-notes.md && -f CHANGELOG.md ]]; then
+            cp CHANGELOG.md dist/release-notes.md
+          fi
+          if [[ ! -s dist/release-notes.md ]]; then
+            printf '## %s\n\nRankBoard %s release.\n' "$VERSION" "$VERSION" > dist/release-notes.md
+          fi
+
       - uses: actions/upload-artifact@v4
-        if: ${{ needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target)) }}
         with:
-          name: fabric-${{ matrix.target }}
-          path: release
+          name: rankboard-unified
+          path: dist
           if-no-files-found: error
           retention-days: 14
 
   publish:
-    name: Publish Fabric ${{ matrix.target }}
+    name: Publish unified RankBoard ${{ needs.inspect.outputs.version }}
     needs: [inspect, build]
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - target: 1.21.x
-            game_versions: |
-              1.21
-              1.21.1
-              1.21.2
-              1.21.3
-              1.21.4
-              1.21.5
-              1.21.6
-              1.21.7
-              1.21.8
-              1.21.9
-              1.21.10
-              1.21.11
-          - target: 26.x
-            game_versions: |
-              26.1
-              26.1.1
-              26.1.2
-              26.2
-              26.3
     steps:
       - uses: actions/download-artifact@v4
-        if: ${{ needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target)) }}
         with:
-          name: fabric-${{ matrix.target }}
-          path: release
-      - name: Upload family JAR to GitHub Release
-        if: ${{ needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target)) }}
+          name: rankboard-unified
+          path: dist
+
+      - name: Upload unified JAR to GitHub Release
+        if: ${{ needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'github' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.inspect.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" release/*.jar --repo "$GITHUB_REPOSITORY" --clobber
-      - name: Publish Fabric to modrinth
-        if: ${{ (needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target))) && (needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'modrinth') }}
+        run: gh release upload "$RELEASE_TAG" dist/rankboard-*.jar --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Publish unified JAR to Modrinth
+        if: ${{ needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'modrinth' }}
         uses: Kira-NT/mc-publish@v3
         with:
-          files: release/*.jar
-          name: RankBoard ${{ needs.inspect.outputs.version }} Fabric ${{ matrix.target }}
+          files: dist/rankboard-*.jar
+          name: RankBoard ${{ needs.inspect.outputs.version }} (MC 1.21-26.3)
           version: ${{ needs.inspect.outputs.version }}
           version-type: ${{ needs.inspect.outputs.version_type }}
-          loaders: fabric
-          game-versions: ${{ matrix.game_versions }}
+          loaders: |
+            fabric
+            neoforge
+          game-versions: |
+            1.21
+            1.21.1
+            1.21.2
+            1.21.3
+            1.21.4
+            1.21.5
+            1.21.6
+            1.21.7
+            1.21.8
+            1.21.9
+            1.21.10
+            1.21.11
+            26.1
+            26.1.1
+            26.1.2
+            26.2
+            26.3
           environment: server
-          changelog-file: CHANGELOG.md
+          changelog-file: dist/release-notes.md
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID || 'TcDzE8EJ' }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           retry-attempts: 3
           retry-delay: 15000
-      - name: Publish Fabric to curseforge
-        if: ${{ (needs.inspect.outputs.versions == 'all' || contains(format(',{0},', needs.inspect.outputs.versions), format(',{0},', matrix.target))) && (needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'curseforge') }}
+
+      - name: Publish unified JAR to CurseForge
+        if: ${{ needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'curseforge' }}
         uses: Kira-NT/mc-publish@v3
         with:
-          files: release/*.jar
-          name: RankBoard ${{ needs.inspect.outputs.version }} Fabric ${{ matrix.target }}
+          files: dist/rankboard-*.jar
+          name: RankBoard ${{ needs.inspect.outputs.version }} (MC 1.21-26.3)
           version: ${{ needs.inspect.outputs.version }}
           version-type: ${{ needs.inspect.outputs.version_type }}
-          loaders: fabric
-          game-versions: ${{ matrix.game_versions }}
+          loaders: |
+            fabric
+            neoforge
+          game-versions: |
+            1.21
+            1.21.1
+            1.21.2
+            1.21.3
+            1.21.4
+            1.21.5
+            1.21.6
+            1.21.7
+            1.21.8
+            1.21.9
+            1.21.10
+            1.21.11
+            26.1
+            26.1.1
+            26.1.2
+            26.2
+            26.3
           environment: server
-          changelog-file: CHANGELOG.md
+          changelog-file: dist/release-notes.md
           curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID || '1663124' }}
           curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
           retry-attempts: 3

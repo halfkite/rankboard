@@ -94,27 +94,25 @@ gradlew.bat build
 需要手动构建某个平台/版本家族的单次直接 JAR 时，在 PowerShell 执行（不会嵌套多个小版本 JAR）：
 
 ```text
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.10
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.10
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.10
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.10
+pwsh -File scripts/build-unified.ps1
 ```
+
+产物位于 `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar`，单个 JAR 同时兼容 Fabric 与 NeoForge 的 Minecraft 1.21–1.21.11 及 26.1–26.3。
 
 ### GitHub Actions 发布
 
-推送到 `main` 或创建面向 `main` 的 Pull Request 时，`.github/workflows/build.yml` 会构建四个家族 JAR 并保存为 Actions 构建产物，不会发布到 Modrinth 或 CurseForge。正式发布时，创建并发布 GitHub Release（例如标签 `1.10.10`）后，两个发布工作流才会从该标签构建并发布：
+推送到 `main` 或创建面向 `main` 的 Pull Request 时，`.github/workflows/build.yml` 会构建并校验统一单包 `rankboard-<version>+mc1.21-26.3.jar` 并保存为 Actions 构建产物，不会发布到 Modrinth 或 CurseForge。正式发布时，创建并发布 GitHub Release（例如标签 `2.1.0`）后，自动发布工作流会从该标签构建并发布：
 
-- `.github/workflows/release.yml`：构建并发布 Fabric（1.21.x、26.x）。
-- `.github/workflows/release-neoforge.yml`：构建并发布 NeoForge（1.21.x、26.x）。
+- `.github/workflows/release.yml`：构建并发布统一单包 `rankboard-<version>+mc1.21-26.3.jar`（同时支持 Fabric 与 NeoForge 1.21–26.3）。
 
-两个发布工作流都从 `CHANGELOG.md` 读取更新说明，只将自己的 JAR 上传到现有 GitHub Release，并分别发布到 Modrinth、CurseForge；校验文件只在本地构建目录生成。需要重建某个已有 Release 时，可在对应工作流选择 **Run workflow**，填写 Release 标签、发布目标和版本筛选。
+发布工作流会从 `CHANGELOG.md` 提取对应版本的双语更新说明，将统一 JAR 上传到 GitHub Release，并同步发布到 Modrinth 与 CurseForge。需要重跑或补发某个已有 Release 时，可在 **Actions → Publish RankBoard → Run workflow** 中填写 Release 标签与发布目标（`all`、`github`、`modrinth`、`curseforge`）。
 
 发布前需要在仓库 **Settings → Secrets and variables → Actions** 添加以下 Secrets：
 
 - `MODRINTH_TOKEN`：Modrinth 项目令牌
 - `CURSEFORGE_TOKEN`：CurseForge 作者 API 令牌
 
-可选的 Repository Variables：`MODRINTH_PROJECT_ID`、`MODRINTH_NEOFORGE_PROJECT_ID`、`CURSEFORGE_PROJECT_ID`、`CURSEFORGE_NEOFORGE_PROJECT_ID`。未设置时使用 RankBoard 的默认项目 ID。
+可选的 Repository Variables：`MODRINTH_PROJECT_ID`、`CURSEFORGE_PROJECT_ID`。未设置时使用 RankBoard 的默认项目 ID。
 
 GitHub Release 使用工作流自带的 `GITHUB_TOKEN`。令牌不会写入源码；Release 的预发布状态会自动映射为 Modrinth/CurseForge 的 Beta，否则按正式版发布。
 
@@ -174,26 +172,24 @@ Artifacts are written to `build/libs/`.
 To build a single direct JAR for a platform/version family in PowerShell (no nested per-minor JARs):
 
 ```text
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.10
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.10
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.10
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.10
+pwsh -File scripts/build-unified.ps1
 ```
+
+The output at `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar` is a single universal JAR that runs on both Fabric and NeoForge across Minecraft 1.21–1.21.11 and 26.1–26.3.
 
 ### GitHub Actions publishing
 
-Pushes to `main` and pull requests targeting `main` run `.github/workflows/build.yml`, which builds the four family JARs as CI artifacts without publishing them externally. For an actual release, create and publish a GitHub Release (for example, tag `1.10.10`); the two publication workflows then build from that tag:
+Pushes to `main` and pull requests targeting `main` run `.github/workflows/build.yml`, which builds and validates the single unified `rankboard-<version>+mc1.21-26.3.jar` as a CI artifact without publishing externally. For an actual release, create and publish a GitHub Release (for example, tag `2.1.0`); the automated release workflow builds from that tag:
 
-- `.github/workflows/release.yml` builds and publishes Fabric (1.21.x and 26.x).
-- `.github/workflows/release-neoforge.yml` builds and publishes NeoForge (1.21.x and 26.x).
+- `.github/workflows/release.yml` builds and publishes the unified JAR `rankboard-<version>+mc1.21-26.3.jar` (supporting both Fabric and NeoForge for 1.21–26.3).
 
-Both publication workflows read release notes from `CHANGELOG.md` and upload only their own JARs to the existing GitHub Release, Modrinth, and CurseForge; checksums are local sidecar files, not extra release assets. To repair an existing Release, use **Actions → Run workflow** and enter the Release tag, destinations, and optional version filter.
+The workflow extracts the corresponding release notes from `CHANGELOG.md`, uploads the unified JAR to the existing GitHub Release, and publishes it to Modrinth and CurseForge. To re-run or repair an existing Release, use **Actions → Publish RankBoard → Run workflow** and specify the Release tag and destinations (`all`, `github`, `modrinth`, `curseforge`).
 
 Before publishing, add these repository Actions secrets under **Settings → Secrets and variables → Actions**:
 
 - `MODRINTH_TOKEN`: the Modrinth project token
 - `CURSEFORGE_TOKEN`: the CurseForge author API token
 
-Optional repository variables are `MODRINTH_PROJECT_ID`, `MODRINTH_NEOFORGE_PROJECT_ID`, `CURSEFORGE_PROJECT_ID`, and `CURSEFORGE_NEOFORGE_PROJECT_ID`. The RankBoard project IDs are used when these variables are omitted.
+Optional repository variables are `MODRINTH_PROJECT_ID` and `CURSEFORGE_PROJECT_ID`. The RankBoard project IDs are used when these variables are omitted.
 
 GitHub Releases use the workflow-provided `GITHUB_TOKEN`. Tokens are never stored in source code. A Release's prerelease flag is mapped to the Beta channel; otherwise the upload is treated as a stable release.

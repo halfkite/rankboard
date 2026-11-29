@@ -10,7 +10,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.147' apply false
 }
 group = 'cn.bamgdam'
-version = "${mod_version}+mc1.21-26.3+${new Date().format('yyMMddHHmm', TimeZone.getTimeZone('Asia/Shanghai'))}"
+version = "${mod_version}+mc1.21-26.3"
 base.archivesName = 'rankboard'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }

@@ -103,13 +103,13 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
-          cache: gradle
+          java-version: '21'
 
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
+          cache: gradle
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -339,7 +339,7 @@ jobs:
         with:
           files: dist/rankboard-${{ needs.inspect.outputs.version }}+${{ matrix.loader }}+mc${{ matrix.artifact_mc }}.jar
           name: RankBoard ${{ needs.inspect.outputs.version }} (${{ matrix.loader }} ${{ matrix.label }})
-          version: ${{ needs.inspect.outputs.version }}
+          version: ${{ needs.inspect.outputs.version }}+${{ matrix.loader }}+mc${{ matrix.artifact_mc }}
           version-type: ${{ needs.inspect.outputs.version_type }}
           loaders: ${{ matrix.loader }}
           game-versions: ${{ matrix.game_versions }}
@@ -351,12 +351,12 @@ jobs:
           retry-delay: 15000
 
       - name: Publish to CurseForge
-        if: ${{ needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'curseforge' }}
+        if: ${{ !cancelled() && (needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'curseforge') }}
         uses: Kira-NT/mc-publish@v3
         with:
           files: dist/rankboard-${{ needs.inspect.outputs.version }}+${{ matrix.loader }}+mc${{ matrix.artifact_mc }}.jar
           name: RankBoard ${{ needs.inspect.outputs.version }} (${{ matrix.loader }} ${{ matrix.label }})
-          version: ${{ needs.inspect.outputs.version }}
+          version: ${{ needs.inspect.outputs.version }}+${{ matrix.loader }}+mc${{ matrix.artifact_mc }}
           version-type: ${{ needs.inspect.outputs.version_type }}
           loaders: ${{ matrix.loader }}
           game-versions: ${{ matrix.game_versions }}

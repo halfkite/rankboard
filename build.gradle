@@ -43,7 +43,7 @@ tasks.register('buildAllVersions') {
         publishedVersionProjects.each { versionProject ->
             def loader = versionProject.property('loader').toString()
             def mcVersion = versionProject.property('mc_version_int').toString().toInteger()
-            def artifactTask = (loader == 'fabric' && mcVersion < 1260000 && mcVersion < 260000)
+            def artifactTask = (loader == 'fabric' && mcVersion < 260000)
                     ? versionProject.tasks.named('remapJar').get()
                     : versionProject.tasks.named('jar').get()
             copy {

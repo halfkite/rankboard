@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0
+
+### 中文
+- **零反射多版本预处理架构**：参考 `Carpet-FGA-Addition` 重构模组工程，由统一官方 Mojang 映射源码树（`src/main/java`）配合编译期 `//#if` 预处理指令（`MC`、`FABRIC`、`NEOFORGE`）直接面向目标版本生成无反射调用，移除重复 Yarn 源码、`unified/` 与 `neoforge/` 过渡子工程，以及全部 18 个残留的反射 / `MethodHandle` / `Class.forName` 兼容与桥接文件；全量 32 个生产 Java 文件实现 **0 反射**，并由 `scripts/check-zero-reflection.py` 在 CI 强制门禁校验。
+- **6 组 API 断点 × 双加载器（12 个精简 JAR）**：分别为 Fabric 与 NeoForge 生成对应版本区间的轻量独立包（`rankboard-2.2.0+<loader>+mc<range>.jar`，每包仅 78 个 class，无嵌套 `META-INF/jars/`），覆盖 `1.21–1.21.4`、`1.21.5–1.21.8`、`1.21.9–1.21.10`、`1.21.11`（Java 21+）与 `26.1–26.2`、`26.3`（Java 25+）。
+- **自动化 12 包 CI 与多平台发布流程**：更新 `.github/workflows/build.yml` 与 `.github/workflows/release.yml`，自动校验零反射、并行前检查并通过 `buildAllVersions` 产出全部 12 个 JAR，上传至 GitHub Release 后按精确加载器与 Minecraft 版本范围逐一发布到 Modrinth 与 CurseForge。
+- **构建与实机冒烟验证**：通过全部 12 个 JAR 的布局与字节码检查，并完成 Fabric（`1.21.1`、`1.21.4`、`1.21.5`、`1.21.8`、`1.21.9`、`1.21.10`、`1.21.11`、`26.1.2`、`26.2`、`26.3`）与 NeoForge（`1.21.4`、`1.21.5`、`1.21.10`、`1.21.11`、`26.1.2`、`26.3`）边界版本的开服、网页看板及进服/离线目录功能回归测试。
+
+### English
+- **Zero-Reflection Multi-Version `preprocess` Architecture**: Refactored the project after `Carpet-FGA-Addition` onto a single official Mojang-mapped source tree (`src/main/java`) using compile-time `//#if` preprocessing (`MC`, `FABRIC`, `NEOFORGE`). Eliminated duplicate Yarn sources, `unified/`, `neoforge/`, and all 18 remaining reflection / `MethodHandle` / `Class.forName` compat and bridge files—achieving **zero reflection** across all 32 production Java files, enforced in CI by `scripts/check-zero-reflection.py`.
+- **6 API-Breakpoint Groups × 2 Loaders (12 Clean JARs)**: Builds lightweight, dedicated artifacts (`rankboard-2.2.0+<loader>+mc<range>.jar`, 78 classes each, zero nested `META-INF/jars/`) for both Fabric and NeoForge covering `1.21–1.21.4`, `1.21.5–1.21.8`, `1.21.9–1.21.10`, `1.21.11` (Java 21+), and `26.1–26.2`, `26.3` (Java 25+).
+- **Automated 12-Target CI & Multi-Platform Publishing**: Updated `.github/workflows/build.yml` and `.github/workflows/release.yml` to enforce zero reflection, run `buildAllVersions`, attach all 12 JARs to the GitHub Release, and publish each package with its exact loader and Minecraft game versions to Modrinth and CurseForge.
+- **Verification**: Audited all 12 artifacts (classfile versions Java 21 / Java 25, Fabric 1.21.x refmaps, clean metadata) and verified server startup, web dashboard, and feature/offline-directory regressions on boundary versions for Fabric (`1.21.1`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.9`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`) and NeoForge (`1.21.4`, `1.21.5`, `1.21.10`, `1.21.11`, `26.1.2`, `26.3`).
+
 ## 2.1.0
 
 ### 中文

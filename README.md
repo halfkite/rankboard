@@ -12,25 +12,27 @@
 
 | 名称 | 类型 | 链接 | 备注 |
 | --- | --- | --- | --- |
-| Fabric Loader | Fabric 必须 | [官方](https://fabricmc.net/use/installer/) | 1.21.x 使用 0.15.11+ |
+| Fabric Loader | Fabric 必须 | [官方](https://fabricmc.net/use/installer/) | 1.21.x 使用 `0.15.11+`；26.x 使用 `0.19.x` |
 | Fabric API | Fabric 必须 | [官方](https://fabricmc.net/) | 与目标 Minecraft 版本匹配 |
 | NeoForge | NeoForge 必须 | [官方](https://neoforged.net/) | 安装对应游戏版本 |
+| Java | 必须 | — | 1.21–1.21.11 需要 Java 21+；26.1–26.3 需要 Java 25+ |
 
 ## 版本支持
 
-历史说明：已发布的 1.10.5 `mc1.21.x` 单 JAR 曾在部分 1.21 小版本存在二进制兼容问题，1.10.6 修复了该问题。当前 1.10.10 按 `1.21.x` 与 `26.x` 家族分别直接构建，逐版本验证结果见 [1.10.10 兼容性报告](docs/compatibility-audit-1.10.10-families.md)。
+从 `2.0.0` 起，RankBoard 通过单一统一 JAR（`rankboard-2.1.0+mc1.21-26.3.jar`）同时支持 Fabric 与 NeoForge 的所有受支持版本，内部按加载器与 API 版本自动隔离实现，不嵌套子 JAR（无 `META-INF/jars/`），无需在客户端安装模组。
 
-| 加载器 | 游戏版本 | 状态 | 最新 RankBoard |
-| --- | --- | --- | --- |
-| Fabric | 1.21–1.21.11 | 家族 JAR；逐版启动与网页测试 | 1.10.10 |
-| Fabric | 26.1、26.1.1、26.1.2、26.2、26.3 | 家族 JAR；逐版启动与网页测试 | 1.10.10 |
-| NeoForge | 1.21–1.21.11 | 家族 JAR；逐版启动与网页测试 | 1.10.10 |
-| NeoForge | 26.1、26.1.1、26.1.2、26.2、26.3 | 家族 JAR；逐版启动与网页测试 | 1.10.10 |
+| 加载器 | 游戏版本 | Java 要求 | 最新 RankBoard | 交付产物 |
+| --- | --- | --- | --- | --- |
+| Fabric | 1.21–1.21.11 | Java 21+ | 2.1.0 | `rankboard-2.1.0+mc1.21-26.3.jar` |
+| Fabric | 26.1、26.1.1、26.1.2、26.2、26.3 | Java 25+ | 2.1.0 | `rankboard-2.1.0+mc1.21-26.3.jar` |
+| NeoForge | 1.21–1.21.11 | Java 21+ | 2.1.0 | `rankboard-2.1.0+mc1.21-26.3.jar` |
+| NeoForge | 26.1、26.1.1、26.1.2、26.2、26.3 | Java 25+ | 2.1.0 | `rankboard-2.1.0+mc1.21-26.3.jar` |
 
 ## 文档
 
-- [中文完整文档](docs/rankboard.md)
-- [English documentation](docs/rankboard_en.md)
+- [中文完整文档](docs/rankboard.md) · [中文 Wiki](docs/wiki_zh.md)
+- [English documentation](docs/rankboard_en.md) · [English Wiki](docs/wiki_en.md)
+- [更新日志 / Changelog](CHANGELOG.md)
 
 ## 下载
 
@@ -44,60 +46,46 @@
 
 ## 中文
 
-RankBoard 是一个服务端排行榜模组，支持 Fabric 和 NeoForge。玩家不需要客户端模组即可使用原版计分板和网页查看排行榜。
+RankBoard 是一个面向 Fabric 与 NeoForge 的服务端排行榜模组。玩家无需安装客户端模组，即可通过原版计分板侧边栏、聊天栏菜单以及内置网页看板查看与筛选服务器排行榜。
 
-当前开发版本：`1.10.10`（Fabric / NeoForge；`1.21.x`、`26.x` 家族构建，尚未发布）　|　[构建包与测试范围](docs/compatibility-audit-1.10.10-families.md)　|　[更新日志](CHANGELOG.md)　|　[完整中文文档](docs/rankboard.md)　|　[English documentation](docs/rankboard_en.md)
+当前版本：`2.1.0`（单包双加载器 `rankboard-2.1.0+mc1.21-26.3.jar`）　|　[更新日志](CHANGELOG.md)　|　[完整中文文档](docs/rankboard.md)　|　[中文 Wiki](docs/wiki_zh.md)　|　[English documentation](docs/rankboard_en.md)
 
 ### 功能简介
 
-- 17 种统计榜单，支持 daily / weekly / monthly / yearly / all 五种时间周期
-- 游戏内原版侧边栏：个人榜、全服榜、轮播榜，进服自动恢复
-- 网页排行榜：日期范围查询、在线筛选、主题配色、多服务器切换
-- 离线数据读取、后台缓存更新、IP 请求限流、白名单筛选
+- **单包全兼容**：一个 `rankboard-2.1.0+mc1.21-26.3.jar` 覆盖 Fabric 与 NeoForge 的 34 个版本组合（1.21–1.21.11 与 26.1–26.3）
+- **20 项统计 × 5 种周期**：涵盖在线时长（`playtime`）、放置（`placed`）、挖掘（`mined`）、死亡（`deaths`）、64 位鞘翅飞行（`elytra`）、干饭（`food`）、跳跃（`jumps`）、击杀（`kills`）、受伤（`damage`）、输出（`dealt`）、PvP（`pvp`）、繁殖（`breeding`）、交易（`trades`）、钓鱼（`fishing`）、丢弃（`dropped`）、拾取（`picked`）、合成（`crafted`）、红石大蛇（`redstone`）、摸鱼时长（`afk`）和破基岩（`bedrock`），均支持 `daily` / `weekly` / `monthly` / `yearly` / `all` 周期
+- **事件驱动实时索引与低开销**：`2.1.0` 引入 `StatHandlerMixin` 与 `LiveStatIndex`，在统计写入时以 O(1) 增量维护红石大蛇榜等聚合指标并按脏位刷新，消除每 tick 全量遍历；兼顾热路径缓存并大幅削减跨版本反射
+- **游戏内体验与名称着色**：支持个人单榜/总览、全服共享榜、自动轮播与进服恢复；支持抬头+潜行快捷菜单、可点击菜单、`/leaderboard intro` 榜单介绍以及 `true` / `false` / `scoreboard-only` 三种名字颜色模式
+- **内置网页排行榜**：支持独立端口或同端口中继，提供日期范围查询、在线筛选、主题配色、头像缓存、多服务器切换与 IP 限流保护
+- **离线统计与缓存校验**：异步限速扫描原版 `world/stats/*.json`，停服前自动持久化在线玩家数据，并支持 `/leaderboard cache compare` 重新比对历史缓存并按单人或全量确认应用差异
 
 ### 安装
 
-**Fabric：**
-1. 安装对应 Minecraft 版本的 Fabric Loader 和 Fabric API。
-2. 将 JAR 放入服务器 `mods/` 目录。
-
-**NeoForge：**
-1. 安装对应 Minecraft 版本的 NeoForge。
-2. 1.21.x 使用 `rankboard-1.10.10+neoforge+mc1.21.x.jar`；26.x 使用 `rankboard-1.10.10+neoforge+mc26.x.jar`。
-3. 将 JAR 放入服务器 `mods/` 目录。
-
-启动服务器一次生成 `config/rankboard/` 配置目录，修改配置后重启或使用 `/leaderboard config reload`。
-
-1.21 系列需要 Java 21+；26.x 系列需要 Java 25+。
+1. 安装目标 Minecraft 版本对应的 Fabric（需搭配 Fabric API）或 NeoForge；1.21 系列需要 Java 21+，26.x 系列需要 Java 25+。
+2. 将统一的 `rankboard-2.1.0+mc1.21-26.3.jar` 放入服务端 `mods/` 目录（如有旧版 RankBoard JAR，请先删除，保持 `mods/` 内仅有一份）。
+3. 启动一次服务端自动生成 `config/rankboard/` 配置目录；编辑配置后重启，或执行 `/leaderboard config reload` 重载。
 
 ### 快速上手
 
 ```text
-/leaderboard                          打开可点击的排行榜菜单
-/leaderboard mine                     查询自己的统计分数
-/leaderboard display show all playtime 显示在线榜侧边栏
-/leaderboard help                     查看帮助
+/leaderboard                            打开可点击的排行榜菜单
+/leaderboard intro                      查看所有榜单计算规则与说明
+/leaderboard mine                       查询自己的全部统计分数
+/leaderboard display show all playtime  显示个人总计在线榜侧边栏
+/leaderboard help                       查看分组指令帮助
 ```
 
-更多命令、配置和游戏内操作说明请参阅[完整文档](docs/rankboard.md)。
+更多命令、配置项和游戏内操作说明请参阅[完整中文文档](docs/rankboard.md)与[中文 Wiki](docs/wiki_zh.md)。
 
 ### 构建
 
-需要 JDK 21；构建 26.x 需要 JDK 25。
-
-```text
-gradlew.bat build
-```
-
-构建产物位于 `build/libs/`。
-
-需要手动构建某个平台/版本家族的单次直接 JAR 时，在 PowerShell 执行（不会嵌套多个小版本 JAR）：
+构建统一单包需要安装 **JDK 21**、**JDK 25** 与 **Node.js 22**：
 
 ```text
 pwsh -File scripts/build-unified.ps1
 ```
 
-产物位于 `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar`，单个 JAR 同时兼容 Fabric 与 NeoForge 的 Minecraft 1.21–1.21.11 及 26.1–26.3。
+产物位于 `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar`，单个 JAR 同时兼容 Fabric 与 NeoForge 的 Minecraft 1.21–1.21.11 及 26.1–26.3。如需运行单模块开发构建，可执行 `gradlew.bat build`（产物位于 `build/libs/`）。
 
 ### GitHub Actions 发布
 
@@ -120,68 +108,52 @@ GitHub Release 使用工作流自带的 `GITHUB_TOKEN`。令牌不会写入源�
 
 ## English
 
-Historical note: the published 1.10.5 `mc1.21.x` single JAR had binary-compatibility issues on some 1.21 releases; 1.10.6 fixed those issues. Version 1.10.10 is built directly for the `1.21.x` and `26.x` families. See the [1.10.10 compatibility report](docs/compatibility-audit-1.10.10-families.md) for per-version verification results.
+RankBoard is a server-side leaderboard mod supporting Fabric and NeoForge. Players do not need a client-side mod to browse rankings via vanilla sidebar scoreboards, clickable chat menus, or the built-in web dashboard.
 
-RankBoard is a server-side leaderboard mod supporting Fabric and NeoForge. Players do not need a client-side mod to use the vanilla sidebar or the web dashboard.
-
-Development version: `1.10.10` (Fabric / NeoForge, `1.21.x` and `26.x` families; not yet released)　|　[Builds and test coverage](docs/compatibility-audit-1.10.10-families.md)　|　[Changelog](CHANGELOG.md)　|　[中文文档](docs/rankboard.md)　|　[English documentation](docs/rankboard_en.md)
+Current release: `2.1.0` (single universal JAR `rankboard-2.1.0+mc1.21-26.3.jar`)　|　[Changelog](CHANGELOG.md)　|　[English documentation](docs/rankboard_en.md)　|　[English Wiki](docs/wiki_en.md)　|　[中文文档](docs/rankboard.md)
 
 ### Highlights
 
-- 17 ranking metrics with daily / weekly / monthly / yearly / all periods
-- Vanilla sidebar: personal, server-wide, and carousel modes with join restoration
-- Web dashboard: date range queries, online filtering, themes, multi-server switcher
-- Offline data, background caching, IP rate limiting, whitelist filtering
+- **One Universal JAR**: A single `rankboard-2.1.0+mc1.21-26.3.jar` supports all 34 Fabric and NeoForge combinations (`1.21–1.21.11` and `26.1–26.3`) with startup platform isolation and zero nested JARs (`META-INF/jars/`).
+- **20 Metrics × 5 Periods**: Tracks `playtime`, `placed`, `mined`, `deaths`, 64-bit `elytra` distance, `food`, `jumps`, `kills`, `damage`, `dealt`, `pvp`, `breeding`, `trades`, `fishing`, `dropped`, `picked`, `crafted`, `redstone`, `afk`, and `bedrock` across `daily`, `weekly`, `monthly`, `yearly`, and `all`.
+- **Event-Driven O(1) Live Tracking**: Introduced in `2.1.0` via `StatHandlerMixin` and `LiveStatIndex` to maintain incremental per-player totals and dirty bitmasks when vanilla stats change, eliminating per-tick full-registry polling while caching hot paths and minimizing reflection.
+- **In-Game Experience & Name Colors**: Personal, server-wide, and carousel sidebars with join restoration; look-up + Shift shortcut, clickable menu, `/leaderboard intro`, and `true` / `false` / `scoreboard-only` name-color modes.
+- **Built-In Web Dashboard**: Standalone port or same-port relay with date ranges, online filtering, custom themes, cached player avatars, multi-server switcher, and progressive IP rate limiting.
+- **Offline Data & Cache Comparison**: Rate-limited background scanning of vanilla `world/stats/*.json`, async cache persistence with pre-shutdown online saves, and `/leaderboard cache compare` for auditing and selectively applying re-read diffs.
 
 ### Installation
 
-**Fabric:**
-1. Install Fabric Loader and Fabric API for the target Minecraft version.
-2. Put the JAR in the server `mods/` directory.
-
-**NeoForge:**
-1. Install NeoForge for the target Minecraft version.
-2. For 1.21.x use `rankboard-1.10.10+neoforge+mc1.21.x.jar`; for 26.x use `rankboard-1.10.10+neoforge+mc26.x.jar`.
-3. Put the JAR in the server `mods/` directory.
-
-Start the server once to create `config/rankboard/`. Restart after editing configuration, or run `/leaderboard config reload`.
-
-Minecraft 1.21 requires Java 21+. Minecraft 26.x requires Java 25+.
+1. Install Fabric (plus matching Fabric API) or NeoForge for your target Minecraft version. Java 21+ is required for `1.21–1.21.11`; Java 25+ is required for `26.1–26.3`.
+2. Drop the single `rankboard-2.1.0+mc1.21-26.3.jar` into your server's `mods/` directory (remove any older RankBoard JARs so only one remains).
+3. Start the server once to generate `config/rankboard/`. Restart after editing config files, or run `/leaderboard config reload`.
 
 ### Quick Start
 
 ```text
-/leaderboard                          Open the clickable ranking menu
-/leaderboard mine                     Show your personal scores
-/leaderboard display show all playtime Show the playtime sidebar
-/leaderboard help                     Show command help
+/leaderboard                            Open the clickable ranking menu
+/leaderboard intro                      Inspect metric rules and calculation details
+/leaderboard mine                       Show your personal scores
+/leaderboard display show all playtime  Show the playtime sidebar
+/leaderboard help                       Show grouped command help
 ```
 
-See the [full documentation](docs/rankboard_en.md) for all commands, configuration, and in-game operations.
+See the [full English documentation](docs/rankboard_en.md) and [English Wiki](docs/wiki_en.md) for all commands, configuration keys, and web setup details.
 
 ### Building
 
-JDK 21 is required; JDK 25 is required for 26.x builds.
-
-```text
-gradlew.bat build
-```
-
-Artifacts are written to `build/libs/`.
-
-To build a single direct JAR for a platform/version family in PowerShell (no nested per-minor JARs):
+Building the single universal dual-loader JAR requires **JDK 21**, **JDK 25**, and **Node.js 22**:
 
 ```text
 pwsh -File scripts/build-unified.ps1
 ```
 
-The output at `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar` is a single universal JAR that runs on both Fabric and NeoForge across Minecraft 1.21–1.21.11 and 26.1–26.3.
+The output at `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar` is a single universal JAR that runs on both Fabric and NeoForge across Minecraft `1.21–1.21.11` and `26.1–26.3`. For single-target local development builds, run `gradlew.bat build` (outputs go to `build/libs/`).
 
 ### GitHub Actions publishing
 
 Pushes to `main` and pull requests targeting `main` run `.github/workflows/build.yml`, which builds and validates the single unified `rankboard-<version>+mc1.21-26.3.jar` as a CI artifact without publishing externally. For an actual release, create and publish a GitHub Release (for example, tag `2.1.0`); the automated release workflow builds from that tag:
 
-- `.github/workflows/release.yml` builds and publishes the unified JAR `rankboard-<version>+mc1.21-26.3.jar` (supporting both Fabric and NeoForge for 1.21–26.3).
+- `.github/workflows/release.yml` builds and publishes the unified JAR `rankboard-<version>+mc1.21-26.3.jar` (supporting both Fabric and NeoForge for `1.21–26.3`).
 
 The workflow extracts the corresponding release notes from `CHANGELOG.md`, uploads the unified JAR to the existing GitHub Release, and publishes it to Modrinth and CurseForge. To re-run or repair an existing Release, use **Actions → Publish RankBoard → Run workflow** and specify the Release tag and destinations (`all`, `github`, `modrinth`, `curseforge`).
 

@@ -4,40 +4,44 @@
 
 ## 功能概览
 
-- **多项统计**：记录食物、跳跃、挖掘、放置、击杀、PvP、死亡、交易、在线时间、飞行、钓鱼、受伤、伤害输出、丢弃、拾取、合成和红石元件放置。
+- **单包双加载器**：从 `2.0.0` 起使用单一 `rankboard-<version>+mc1.21-26.3.jar` 覆盖 Fabric 与 NeoForge 的 34 个版本组合（1.21–1.21.11 与 26.1–26.3），无需客户端模组。
+- **20 项统计榜单**：记录在线时间、放置、挖掘、死亡、鞘翅飞行、食物、跳跃、击杀、受伤、伤害输出、PvP、繁殖、交易、钓鱼、丢弃、拾取、合成、红石元件放置、摸鱼时长和破基岩数量。
+- **事件驱动实时索引**：通过 `StatHandlerMixin` 与 `LiveStatIndex` 在统计变化时以 O(1) 增量维护实时聚合指标并按脏位刷新，消除每 tick 全量扫描开销。
 - **可信周期**：区分完整与部分周期，排除缺失边界或累计值回退的数据；升级后新增榜单从首次可信基线开始。
 - **时间周期**：提供 `daily`、`weekly`、`monthly`、`yearly` 和 `all`，方便分别查看短期活动成绩和服务器长期记录。
-- **离线数据读取**：直接读取原版 `world/stats/*.json`，即使玩家当前不在线，也能保留并查询历史成绩。
-- **缓存与后台更新**：首次加载时控制读取速度，避免启动卡顿；之后只检查变化的文件，降低服务器持续开销。
+- **离线数据与缓存对比**：直接读取原版 `world/stats/*.json`，保留离线玩家成绩；支持 `/leaderboard cache compare` 重读缓存、查看玩家差异并确认应用。
+- **缓存与后台更新**：首次加载时控制读取速度，避免启动卡顿；之后只检查变化的文件，异步保存缓存并在停服前保存在线玩家最终数据。
 - **存档数据目录**：排行榜世界状态保存在 `world/data/rankboard/`；旧的 `world/data/rankboard_leaderboard.dat` 会在启动时安全迁移。
-- **游戏内展示**：个人榜、全服榜、轮播榜和进服恢复让玩家无需打开网页即可查看排名；抬头加 Shift 可快速打开查询菜单。
-- **玩家信息**：缓存头像、显示最后在线时间，并按玩家正在查看的个人榜单同步排行榜、聊天、TAB 与头顶名牌颜色。已有其他队伍的玩家不会被 RankBoard 抢占头顶名牌效果。
-- **网页排行榜**：提供日期范围、在线筛选、服务器图标、主题配色及 Modrinth/GitHub 链接，适合分享给不在游戏中的玩家。
+- **游戏内展示**：个人榜、全服榜、轮播榜、`/leaderboard intro` 规则介绍和进服恢复让玩家无需打开网页即可查看排名；抬头加 Shift 可快速打开查询菜单。
+- **玩家信息与名字着色**：缓存头像、显示最后在线时间，并支持 `true` / `false` / `scoreboard-only` 三种名字颜色同步模式；已有其他队伍的玩家不会被 RankBoard 抢占头顶名牌效果。
+- **网页排行榜**：支持独立端口或同端口中继，提供日期范围、在线筛选、服务器图标、主题配色及多服务器切换，适合分享给不在游戏中的玩家。
 - **请求限流**：API 按 IP 逐渐增加冷却时间，防止网页刷新或异常客户端占满服务器资源；图标和静态文件使用独立限制。
-- **白名单**：可沿用服务器白名单，也可单独指定 RankBoard 统计对象，用于只展示活动成员、工作人员或指定玩家。
-- **计分板清理**：检测并清除其他模组留下的计分板目标，避免多个模组争用侧边栏。
+- **白名单与计分板清理**：可沿用服务器白名单或使用 RankBoard 独立白名单；可检测并清除其他模组留下的计分板目标，避免争用侧边栏。
 
 ## 榜单列表
 
 | 榜单标识 | 默认名称 | 说明 |
 | - | - | - |
+| `playtime` | 在线榜 | 在线时间（以 h m 格式显示） |
+| `placed` | 放置榜 | 放置方块总数 |
+| `mined` | 挖掘榜 | 挖掘方块总数 |
+| `deaths` | 死亡榜 | 死亡次数 |
+| `elytra` | 飞行榜 | 鞘翅飞行距离（64 位累计，以 km 格式显示） |
 | `food` | 大胃王榜 | 使用过的食物物品总数 |
 | `jumps` | 跳跃榜 | 跳跃次数 |
-| `mined` | 挖掘榜 | 挖掘方块总数 |
-| `placed` | 放置榜 | 放置方块总数 |
 | `kills` | 击杀榜 | 击杀生物 + 击杀玩家总数 |
-| `pvp` | PvP榜 | 击杀其他玩家数量 |
-| `deaths` | 死亡榜 | 死亡次数 |
-| `trades` | 交易榜 | 与村民交易次数 |
-| `playtime` | 在线榜 | 在线时间（以 h m 格式显示） |
-| `elytra` | 飞行榜 | 鞘翅飞行距离（以 km 格式显示） |
-| `fishing` | 钓鱼榜 | 钓到鱼的次数 |
 | `damage` | 受伤榜 | 受到的伤害（原版值 / 10） |
 | `dealt` | 输出榜 | 造成的伤害（原版值 / 10） |
+| `pvp` | PvP榜 | 击杀其他玩家数量 |
+| `breeding` | 繁殖榜 | 成功繁殖动物次数 |
+| `trades` | 交易榜 | 与村民交易次数 |
+| `fishing` | 钓鱼榜 | 钓到鱼的次数 |
 | `dropped` | 丢垃圾榜 | 丢弃物品数量 |
 | `picked` | 拾荒榜 | 拾取物品数量 |
 | `crafted` | 合成榜 | 合成物品数量 |
 | `redstone` | 红石大蛇榜 | 放置红石元件数量 |
+| `afk` | 摸鱼榜 | 玩家静止挂机累计时长 |
+| `bedrock` | 破基岩榜 | 破坏基岩方块数量 |
 
 `redstone` 统计红石粉、红石火把、中继器、比较器、观察者、活塞、粘性活塞、发射器、投掷器、漏斗、拉杆、绊线钩、标靶、日光传感器、音符盒、红石块、幽匿感测体、校准幽匿感测体、避雷针、陷阱箱、充能铁轨、探测铁轨、激活铁轨、铁轨、讲台、唱片机、钟、红石灯、TNT、大型垂滴叶、合成器、命令方块、连锁命令方块、循环命令方块，以及所有木质按钮、压力板、门、活板门、栅栏门和所有氧化/涂蜡状态的铜灯。
 
@@ -185,6 +189,7 @@ Fabric 与 NeoForge 的 `1.21.x`、`26.x` 使用相同的三种模式。
 | 命令 | 说明 |
 | - | - |
 | `/leaderboard` | 打开排行榜菜单 |
+| `/leaderboard intro` | 查看各榜单统计口径与介绍 |
 | `/leaderboard help [分组]` | 获取指令帮助 |
 | `/leaderboard <周期> <榜单> [数量]` | 在聊天栏查看排行榜 |
 | `/leaderboard mine <all\|day\|week\|month>` | 查询自己的统计分数 |
@@ -214,6 +219,7 @@ Fabric 与 NeoForge 的 `1.21.x`、`26.x` 使用相同的三种模式。
 | `/leaderboard modwhitelist list\|reload` | 查看或重新读取独立白名单 |
 | `/leaderboard recipients <fake-only\|false\|whitelist\|blacklist\|status>` | 控制哪些在线玩家接收个人榜单数据 |
 | `/leaderboard cache <status\|reload>` | 查看或重新加载历史统计缓存 |
+| `/leaderboard cache compare [玩家]` | 重新读取原版统计并与缓存对比差异，确认后应用单玩家或全量变更 |
 | `/leaderboard cache threads <0-256>` | 设置历史扫描线程；0 自动，最多使用 50% 逻辑处理器，并立即并行重新扫描 |
 | `/leaderboard cache threads status` | 查看配置值与实际使用的扫描线程数 |
 | `/leaderboard lookup <UUID\|whitelist>` | 查询 Mojang UUID 对应的玩家名 |
@@ -431,30 +437,18 @@ GET /api/rankings?metric=playtime&from=2026-07-16&to=2026-07-20
 
 ## 构建
 
-需要 JDK 21；构建 26.x 需要 JDK 25。
+构建统一单包需要安装 **JDK 21**、**JDK 25** 与 **Node.js 22**：
 
 ```text
-gradlew.bat build
+pwsh -File scripts/build-unified.ps1
 ```
 
-构建产物位于 `build/libs/`。发布版本和 Minecraft 版本会写入 JAR 文件名。
-
-每个平台/版本家族都直接编译为一个 JAR，不再把多个小版本 JAR 嵌套到 `META-INF/jars`。PowerShell 构建命令：
-
-```text
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.9
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.9
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.9
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.9
-```
-
-每次成功构建会单独归档到 `mod-builds/` 的时间戳目录，并记录 SHA-256 与构建命令。
+产物位于 `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar`，单个 JAR 同时兼容 Fabric 与 NeoForge 的 Minecraft 1.21–1.21.11 与 26.1–26.3，且不嵌套 `META-INF/jars/`。如需单模块开发编译，可执行 `gradlew.bat build`（产物位于 `build/libs/`）。
 
 ## GitHub Actions 发布
 
-先在 GitHub 创建并发布 Release（标签使用 `1.10.9`）。发布事件会触发两个相互独立的流程：
+推送到 `main` 或发起 Pull Request 时，`.github/workflows/build.yml` 会构建并校验统一单包；创建并发布 GitHub Release（例如标签 `2.1.0`）后，自动触发单一发布工作流：
 
-- `.github/workflows/release.yml` 只构建 Fabric。
-- `.github/workflows/release-neoforge.yml` 只构建 NeoForge。
+- `.github/workflows/release.yml`：构建并校验 `rankboard-<version>+mc1.21-26.3.jar`，从 `CHANGELOG.md` 提取对应版本更新日志，将其上传到 GitHub Release，并同步发布至 Modrinth（`fabric` + `neoforge`）与 CurseForge。
 
-两个流程只构建 `1.21.x` 和 `26.x` 两个版本家族，总计四个 JAR（两个加载器各两个），不再发布 26.1.x、26.2、26.3 的独立包，也没有 universal 后缀。每个家族直接编译一个 JAR，并非构建后合并。SHA-256 只作为本地校验文件，不上传为发布资产。需要补发已有版本时，在对应流程选择 **Run workflow**。仓库需要配置 `MODRINTH_TOKEN`、`CURSEFORGE_TOKEN`；项目 ID 可用 Repository Variables 覆盖。
+需要补发或重跑已有版本时，可在 **Actions → Publish RankBoard → Run workflow** 填写 Release 标签与发布目标。仓库需配置 `MODRINTH_TOKEN`、`CURSEFORGE_TOKEN`；项目 ID 可用 `MODRINTH_PROJECT_ID`、`CURSEFORGE_PROJECT_ID` 覆盖。

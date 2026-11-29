@@ -4,40 +4,44 @@
 
 ## Features
 
-- **Multiple statistics**: Tracks food, jumps, mined and placed blocks, kills, PvP kills, deaths, trades, playtime, flight, fishing, damage taken and dealt, dropped and picked-up items, crafted items, and redstone components.
+- **One Universal Dual-Loader JAR**: Starting in `2.0.0`, a single `rankboard-<version>+mc1.21-26.3.jar` supports all 34 Fabric and NeoForge combinations (`1.21–1.21.11` and `26.1–26.3`) with no client-side mod required.
+- **20 Ranking Metrics**: Tracks playtime, blocks placed and mined, deaths, elytra flight distance, food consumed, jumps, kills, damage taken and dealt, PvP kills, animal breeding, villager trades, fishing, dropped/picked-up/crafted items, redstone components placed, AFK time, and bedrock broken.
+- **Event-Driven Live Stat Tracking**: Uses `StatHandlerMixin` and `LiveStatIndex` to maintain O(1) incremental aggregate totals and dirty bitmasks whenever vanilla stats change, eliminating per-tick full-registry polling.
 - **Trustworthy periods**: Marks incomplete periods and excludes missing boundaries or counters that moved backwards; new metrics begin at their first trustworthy baseline.
 - **Time periods**: `daily`, `weekly`, `monthly`, `yearly`, and `all` separate short-term event results from long-term server records.
-- **Offline data**: Reads vanilla `world/stats/*.json`, so historical scores remain available when a player is offline.
-- **Caching and background updates**: Throttles the first scan to avoid startup stalls, then checks only changed files to reduce ongoing server work.
+- **Offline Data & Cache Comparison**: Reads vanilla `world/stats/*.json`, so historical scores remain available when a player is offline; `/leaderboard cache compare` lets operators audit and apply diffs against re-read stats.
+- **Caching and background updates**: Throttles the first scan to avoid startup stalls, checks only changed files afterwards, writes caches asynchronously, and saves final online data before shutdown.
 - **World data directory**: Persistent leaderboard state is stored under `world/data/rankboard/`; the legacy `world/data/rankboard_leaderboard.dat` is migrated safely at startup.
-- **In-game display**: Personal and server-wide sidebars, carousel rotation, join restoration, and the look-up-plus-Shift menu let players check rankings without opening a browser.
-- **Player context**: Cached avatars and last-online timestamps are joined by colors synchronized with each player's active personal board across rankings, chat, TAB, and overhead names. RankBoard does not take overhead-name control from existing teams.
-- **Web dashboard**: Date ranges, online-only filtering, server icons, themes, and Modrinth/GitHub links make rankings easy to share outside the game.
+- **In-game display**: Personal and server-wide sidebars, carousel rotation, `/leaderboard intro`, join restoration, and the look-up-plus-Shift menu let players check rankings without opening a browser.
+- **Player context & name colors**: Cached avatars and last-online timestamps are joined by `true` / `false` / `scoreboard-only` name-color modes. RankBoard does not take overhead-name control from existing teams.
+- **Web dashboard**: Standalone port or same-port relay with date ranges, online-only filtering, server icons, themes, and multi-server switcher make rankings easy to share outside the game.
 - **Request protection**: IP-based progressive API cooldowns prevent refresh storms or abusive clients from consuming server resources; icons and static files have separate limits.
-- **Whitelists**: Keep the server whitelist behavior or use a separate RankBoard list when only event members, staff, or selected players should appear.
-- **Scoreboard cleanup**: Detects and removes scoreboard objectives left by other mods so the sidebar remains under RankBoard's control.
+- **Whitelists & scoreboard cleanup**: Keep the server whitelist behavior or use a separate RankBoard whitelist, and detect/clear scoreboard objectives left by other mods.
 
 ## Metrics
 
 | Identifier | Default Name | Description |
 | - | - | - |
+| `playtime` | 在线榜 | Online time (displayed as h m) |
+| `placed` | 放置榜 | Total blocks placed |
+| `mined` | 挖掘榜 | Total blocks mined |
+| `deaths` | 死亡榜 | Death count |
+| `elytra` | 飞行榜 | Elytra flight distance (64-bit persisted, displayed as km) |
 | `food` | 大胃王榜 | Total food items consumed |
 | `jumps` | 跳跃榜 | Jump count |
-| `mined` | 挖掘榜 | Total blocks mined |
-| `placed` | 放置榜 | Total blocks placed |
 | `kills` | 击杀榜 | Total mob kills + player kills |
-| `pvp` | PvP榜 | Player kills |
-| `deaths` | 死亡榜 | Death count |
-| `trades` | 交易榜 | Villager trade count |
-| `playtime` | 在线榜 | Online time (displayed as h m) |
-| `elytra` | 飞行榜 | Elytra flight distance (displayed as km) |
-| `fishing` | 钓鱼榜 | Fish caught |
 | `damage` | 受伤榜 | Damage taken (vanilla value / 10) |
 | `dealt` | 输出榜 | Damage dealt (vanilla value / 10) |
+| `pvp` | PvP榜 | Player kills |
+| `breeding` | 繁殖榜 | Animals bred |
+| `trades` | 交易榜 | Villager trade count |
+| `fishing` | 钓鱼榜 | Fish caught |
 | `dropped` | 丢垃圾榜 | Items dropped |
 | `picked` | 拾荒榜 | Items picked up |
 | `crafted` | 合成榜 | Items crafted |
 | `redstone` | 红石大蛇榜 | Redstone components placed |
+| `afk` | 摸鱼榜 | Accumulated idle/AFK duration |
+| `bedrock` | 破基岩榜 | Bedrock blocks broken |
 
 The `redstone` metric counts placed power, transmission, and mechanical components, including redstone dust, redstone torches, repeaters, comparators, observers, pistons, sticky pistons, dispensers, droppers, hoppers, levers, tripwire hooks, targets, daylight detectors, note blocks, redstone blocks, sculk sensors, calibrated sculk sensors, lightning rods, trapped chests, powered rails, detector rails, activator rails, rails, lecterns, jukeboxes, bells, redstone lamps, TNT, big dripleaves, crafters, command blocks, chain command blocks, repeating command blocks, and all wooden buttons, pressure plates, doors, trapdoors, fence gates, and every oxidized or waxed copper-bulb variant.
 
@@ -186,6 +190,7 @@ Every command in the help system is clickable and fills the chat input when clic
 | Command | Description |
 | - | - |
 | `/leaderboard` | Open the ranking menu |
+| `/leaderboard intro` | Show metric calculation rules and descriptions |
 | `/leaderboard help [group]` | Show command help |
 | `/leaderboard <period> <metric> [limit]` | Show a ranking in chat |
 | `/leaderboard mine <all\|day\|week\|month>` | Show personal statistic scores |
@@ -215,6 +220,7 @@ Every command in the help system is clickable and fills the chat input when clic
 | `/leaderboard modwhitelist list\|reload` | List or reload the RankBoard-only whitelist |
 | `/leaderboard recipients <fake-only\|false\|whitelist\|blacklist\|status>` | Control which online players receive personal sidebar data |
 | `/leaderboard cache <status\|reload>` | Inspect or reload historical-stat cache |
+| `/leaderboard cache compare [player]` | Re-read vanilla stats, diff against cache, and confirm per-player or full apply |
 | `/leaderboard cache threads <0-256>` | Set scanner threads; 0 is automatic, capped at 50% of logical processors, and restarts a parallel scan |
 | `/leaderboard cache threads status` | Show the configured and resolved scanner-thread counts |
 | `/leaderboard lookup <UUID\|whitelist>` | Look up Mojang player names |
@@ -432,30 +438,18 @@ The legacy `world/data/rankboard_leaderboard.dat` is automatically migrated at s
 
 ## Building
 
-JDK 21 is required; JDK 25 is required for 26.x builds.
+Building the single universal JAR requires **JDK 21**, **JDK 25**, and **Node.js 22**:
 
 ```text
-gradlew.bat build
+pwsh -File scripts/build-unified.ps1
 ```
 
-Artifacts are written to `build/libs/`. The JAR filename includes the mod and Minecraft versions.
-
-Each supported platform/version family is built as one direct JAR. No per-minor JARs are embedded in `META-INF/jars`; the family metadata declares its supported range. In PowerShell:
-
-```text
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.9
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 1.21.x -OutputDirectory release -ModVersion 1.10.9
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-fabric.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.9
-powershell -ExecutionPolicy Bypass -File scripts/build-direct-neoforge.ps1 -Target 26.x -OutputDirectory release -ModVersion 1.10.9
-```
-
-Every successful build is archived in its own timestamped directory under `mod-builds/` with its SHA-256 and build command.
+Artifacts are written to `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar` with no nested JARs (`META-INF/jars/`), supporting both Fabric and NeoForge across `1.21–1.21.11` and `26.1–26.3`. For single-target local compilation, run `gradlew.bat build` (outputs go to `build/libs/`).
 
 ## GitHub Actions publishing
 
-Create and publish a GitHub Release first using the `1.10.9` tag. The published event starts two independent workflows:
+Pushes and pull requests targeting `main` trigger `.github/workflows/build.yml` to build and validate the unified JAR without publishing externally. Creating and publishing a GitHub Release (for example, tag `2.1.0`) triggers the unified release workflow:
 
-- `.github/workflows/release.yml` builds Fabric only.
-- `.github/workflows/release-neoforge.yml` builds NeoForge only.
+- `.github/workflows/release.yml` builds and validates `rankboard-<version>+mc1.21-26.3.jar`, extracts the matching section from `CHANGELOG.md`, uploads the JAR to the GitHub Release, and publishes it to Modrinth (`fabric` + `neoforge`) and CurseForge.
 
-Both workflows directly compile only the `1.21.x` and `26.x` families: four JARs in total, two per loader. There are no separate 26.1.x/26.2/26.3 release JARs, embedded per-version JARs, or universal suffixes. Each workflow uploads its own JARs, then publishes that loader to Modrinth and CurseForge. Checksums remain local sidecars and are not uploaded as release assets. To repair an existing release, select **Run workflow** in the matching workflow and enter the Release tag, destinations, and an optional family filter. Configure `MODRINTH_TOKEN` and `CURSEFORGE_TOKEN` as repository secrets; project IDs can be overridden with Repository Variables.
+To re-run or repair an existing release, use **Actions → Publish RankBoard → Run workflow** and enter the Release tag and destinations. Configure `MODRINTH_TOKEN` and `CURSEFORGE_TOKEN` as repository secrets; project IDs can be overridden with `MODRINTH_PROJECT_ID` and `CURSEFORGE_PROJECT_ID`.

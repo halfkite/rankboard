@@ -9,21 +9,20 @@ RankBoard is a server-side leaderboard mod. It reads vanilla statistics and prov
 | Name | Type | Notes |
 | --- | --- | --- |
 | Fabric API | Required for Fabric | Install the build matching the game version. |
-| Fabric Loader | Required for Fabric | `0.15.11+` for 1.21; `0.18.6+` for 26.x. |
+| Fabric Loader | Required for Fabric | `0.15.11+` for 1.21.x; `0.19.x` for 26.x. |
 | NeoForge | Required for NeoForge | Install the exact NeoForge build for the game version. |
-| Java | Required | Java 21+ for 1.21; Java 25+ for 26.x. |
+| Java | Required | Java 21+ for `1.21–1.21.11`; Java 25+ for `26.1–26.3`. |
 
 ## Version support
 
+Starting in `2.0.0`, Fabric and NeoForge share a single universal JAR: `rankboard-2.1.0+mc1.21-26.3.jar`.
+
 | Minecraft | Fabric | NeoForge | Notes |
 | --- | --- | --- | --- |
-| 1.21.1, 1.21.4, 1.21.8, 1.21.11 | Supported | Supported | Use the JAR built for the specific game version. |
-| 1.21–1.21.11 | `1.21.x` wrapper | Depends on the release bundle | The Fabric wrapper selects a bundled compatible implementation. |
-| 26.1, 26.1.1, 26.1.2 | `26.1.x` wrapper | Supported | Java 25 is required. |
-| 26.2 | Separate JAR | Supported | Do not mix it with the 26.1.x package. |
-| 26.3 | Separate JAR | Supported (NeoForge 26.3.0.1-beta) | Java 25 is required. |
+| 1.21–1.21.11 | Supported | Supported | Single `rankboard-2.1.0+mc1.21-26.3.jar`, Java 21+ required. |
+| 26.1, 26.1.1, 26.1.2, 26.2, 26.3 | Supported | Supported | Same `rankboard-2.1.0+mc1.21-26.3.jar`, Java 25+ required. |
 
-> Install exactly one RankBoard JAR per server. Remove legacy `rankboard_wrapper` files and JARs built for a different Minecraft version to avoid loading the wrong implementation.
+> Install exactly one RankBoard JAR per server. When upgrading, remove any legacy `rankboard_wrapper` or per-version JARs from `mods/` to avoid conflicts.
 
 ## Installation
 
@@ -54,23 +53,26 @@ Every metric supports `daily`, `weekly`, `monthly`, `yearly`, and `all` periods.
 
 | Command key | Default label | Statistic |
 | --- | --- | --- |
+| `playtime` | Playtime | Time played. |
+| `placed` | Placing | Blocks placed. |
+| `mined` | Mining | Registered blocks mined. |
+| `deaths` | Deaths | Death count. |
+| `elytra` | Flight | Elytra flight distance (64-bit persisted). |
 | `food` | Food | Food items used. |
 | `jumps` | Jumps | Number of jumps. |
-| `mined` | Mining | Registered blocks mined. |
-| `placed` | Placing | Blocks placed. |
-| `kills` | Kills | Mob kills. |
-| `pvp` | PvP | Player kills. |
-| `deaths` | Deaths | Death count. |
-| `trades` | Trades | Villager interaction/trade statistic. |
-| `playtime` | Playtime | Time played. |
-| `elytra` | Flight | Elytra flight distance. |
-| `fishing` | Fishing | Fishing count. |
+| `kills` | Kills | Mob kills + player kills. |
 | `damage` | Damage Taken | Damage received, displayed as one tenth of the vanilla value. |
 | `dealt` | Damage Dealt | Damage dealt, displayed as one tenth of the vanilla value. |
+| `pvp` | PvP | Player kills. |
+| `breeding` | Breeding | Animals bred. |
+| `trades` | Trades | Villager interaction/trade statistic. |
+| `fishing` | Fishing | Fishing count. |
 | `dropped` | Dropped Items | Items dropped. |
 | `picked` | Picked Up Items | Items picked up. |
 | `crafted` | Crafted Items | Items crafted. |
 | `redstone` | Redstone | Redstone components placed. |
+| `afk` | AFK | Accumulated idle time. |
+| `bedrock` | Bedrock | Bedrock blocks broken. |
 
 Operators can change a display label with `/leaderboard label` and a metric color with `/leaderboard color`. A metric disabled by an operator is hidden consistently from the menu, website, and API.
 

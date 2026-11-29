@@ -5,18 +5,16 @@ import net.minecraft.entity.EntityPose;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /** Tracks runtime metrics, including counters that exceed vanilla's bounded statistics. */
 final class RuntimeMetricTracker {
     private static final long AFK_THRESHOLD_TICKS = 3L * 60L * 20L;
-    private static final Map<UUID, Activity> ACTIVITIES = new HashMap<>();
-    private static final Map<UUID, FlightActivity> FLIGHT_ACTIVITIES = new HashMap<>();
+    private static final Map<UUID, PlayerState> PLAYER_STATES = new HashMap<>();
     private static final Map<UUID, Long> PENDING_AFK = new HashMap<>();
     private static final Map<UUID, Long> PENDING_BEDROCK = new HashMap<>();
     private static final Map<UUID, Long> PENDING_ELYTRA = new HashMap<>();
@@ -29,8 +27,7 @@ final class RuntimeMetricTracker {
     static void start(MinecraftServer value) {
         server = value;
         tick = 0;
-        ACTIVITIES.clear();
-        FLIGHT_ACTIVITIES.clear();
+        PLAYER_STATES.clear();
         PENDING_AFK.clear();
         PENDING_BEDROCK.clear();
         PENDING_ELYTRA.clear();
@@ -40,8 +37,7 @@ final class RuntimeMetricTracker {
     static void stop(MinecraftServer value) {
         if (server != value) return;
         flush(value);
-        ACTIVITIES.clear();
-        FLIGHT_ACTIVITIES.clear();
+        PLAYER_STATES.clear();
         PENDING_AFK.clear();
         PENDING_BEDROCK.clear();
         PENDING_ELYTRA.clear();
@@ -51,108 +47,136 @@ final class RuntimeMetricTracker {
 
     static void join(MinecraftServer value, ServerPlayerEntity player) {
         if (server != value) start(value);
-        ACTIVITIES.put(player.getUuid(), new Activity(player.getX(), player.getY(), player.getZ(), tick, tick));
-        FLIGHT_ACTIVITIES.put(player.getUuid(), new FlightActivity(player));
+        if (player.getStatHandler() instanceof StatTotalsAccess access) {
+            access.rankboard$invalidateTotals();
+        }
+        PLAYER_STATES.put(player.getUuid(), new PlayerState(player, tick));
         LeaderboardState.get(value).ensureCustomMetric(player.getUuid(), RankBoardMod.Metric.ELYTRA_DISTANCE,
                 RankBoardMod.Metric.ELYTRA_DISTANCE.read(player));
     }
 
     static void disconnect(MinecraftServer value, ServerPlayerEntity player) {
         if (server != value) return;
-        Activity activity = ACTIVITIES.get(player.getUuid());
-        if (activity != null) process(value, player, activity, tick);
-        FlightActivity flightActivity = FLIGHT_ACTIVITIES.get(player.getUuid());
-        if (flightActivity != null) processFlight(player, flightActivity);
+        PlayerState state = PLAYER_STATES.remove(player.getUuid());
+        if (state != null) {
+            process(player, state, tick);
+            processFlight(player, state);
+        }
         flush(value);
-        ACTIVITIES.remove(player.getUuid());
-        FLIGHT_ACTIVITIES.remove(player.getUuid());
     }
 
     static void tick(MinecraftServer value) {
         if (server != value) start(value);
         tick++;
         for (ServerPlayerEntity player : value.getPlayerManager().getPlayerList()) {
-            Activity activity = ACTIVITIES.computeIfAbsent(player.getUuid(), ignored ->
-                    new Activity(player.getX(), player.getY(), player.getZ(), tick, tick));
-            process(value, player, activity, tick);
-            FlightActivity flightActivity = FLIGHT_ACTIVITIES.computeIfAbsent(player.getUuid(), ignored ->
-                    new FlightActivity(player));
-            processFlight(player, flightActivity);
+            PlayerState state = PLAYER_STATES.get(player.getUuid());
+            if (state == null) {
+                state = new PlayerState(player, tick);
+                PLAYER_STATES.put(player.getUuid(), state);
+            }
+            process(player, state, tick);
+            processFlight(player, state);
         }
         if (RankBoardConfig.get().bedrockBreakLeaderboardEnabled && tick % 20L == 0L) scanBedrock(value);
         else if (!RankBoardConfig.get().bedrockBreakLeaderboardEnabled && !BEDROCK_WATCHERS.isEmpty()) BEDROCK_WATCHERS.clear();
         if (tick % 20L == 0L) flush(value);
     }
 
-    private static void processFlight(ServerPlayerEntity player, FlightActivity activity) {
+    private static void processFlight(ServerPlayerEntity player, PlayerState state) {
         boolean flying = player.getPose() == EntityPose.GLIDING;
+        if (!flying && !state.fallFlying) return;
         Object world = PlayerCompat.world(player);
-        long centimeters = FlightDistanceMath.deltaCentimeters(activity.fallFlying, flying,
-                activity.world == world,
-                player.getX() - activity.x, player.getY() - activity.y, player.getZ() - activity.z);
-        if (centimeters > 0) addPending(PENDING_ELYTRA, player.getUuid(), centimeters);
-        activity.x = player.getX();
-        activity.y = player.getY();
-        activity.z = player.getZ();
-        activity.world = world;
-        activity.fallFlying = flying;
+        if (state.fallFlying) {
+            long centimeters = FlightDistanceMath.deltaCentimeters(true, flying,
+                    state.flightWorld == world,
+                    player.getX() - state.flightX, player.getY() - state.flightY, player.getZ() - state.flightZ);
+            if (centimeters > 0) addPending(PENDING_ELYTRA, player.getUuid(), centimeters);
+        }
+        if (flying) {
+            state.flightX = player.getX();
+            state.flightY = player.getY();
+            state.flightZ = player.getZ();
+            state.flightWorld = world;
+            state.fallFlying = true;
+        } else {
+            state.flightWorld = null;
+            state.fallFlying = false;
+        }
     }
 
-    private static void process(MinecraftServer value, ServerPlayerEntity player, Activity activity, long now) {
-        boolean moved = player.getX() != activity.x || player.getY() != activity.y || player.getZ() != activity.z;
+    private static void process(ServerPlayerEntity player, PlayerState state, long now) {
+        double x = player.getX();
+        double y = player.getY();
+        double z = player.getZ();
+        boolean moved = x != state.x || y != state.y || z != state.z;
         if (moved) {
-            if (activity.afk) addPending(PENDING_AFK, player.getUuid(), Math.max(0L, now - activity.countedTick));
-            activity.afk = false;
-            activity.lastMovementTick = now;
-            activity.countedTick = now;
-            activity.x = player.getX();
-            activity.y = player.getY();
-            activity.z = player.getZ();
+            if (state.afk) addPending(PENDING_AFK, player.getUuid(), Math.max(0L, now - state.countedTick));
+            state.afk = false;
+            state.lastMovementTick = now;
+            state.countedTick = now;
+            state.x = x;
+            state.y = y;
+            state.z = z;
             return;
         }
-        if (now - activity.lastMovementTick >= AFK_THRESHOLD_TICKS) {
-            if (!activity.afk) {
-                activity.afk = true;
+        if (now - state.lastMovementTick >= AFK_THRESHOLD_TICKS) {
+            if (!state.afk) {
+                state.afk = true;
                 // Count the complete three-minute threshold, not only time after it.
-                activity.countedTick = activity.lastMovementTick;
+                state.countedTick = state.lastMovementTick;
             }
-            addPending(PENDING_AFK, player.getUuid(), Math.max(0L, now - activity.countedTick));
-            activity.countedTick = now;
+            addPending(PENDING_AFK, player.getUuid(), Math.max(0L, now - state.countedTick));
+            state.countedTick = now;
         }
     }
 
     private static void scanBedrock(MinecraftServer value) {
         Map<BlockPos, UUID> seenThisPass = new HashMap<>();
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
         for (ServerPlayerEntity player : value.getPlayerManager().getPlayerList()) {
+            World world = PlayerCompat.world(player);
             BlockPos center = player.getBlockPos();
+            int cx = center.getX();
+            int cy = center.getY();
+            int cz = center.getZ();
             for (int dx = -5; dx <= 5; dx++) for (int dy = -5; dy <= 5; dy++) for (int dz = -5; dz <= 5; dz++) {
                 if (dx * dx + dy * dy + dz * dz > 25) continue;
-                BlockPos pos = center.add(dx, dy, dz);
-                if (PlayerCompat.world(player).getBlockState(pos).isOf(Blocks.BEDROCK)) {
+                mutable.set(cx + dx, cy + dy, cz + dz);
+                if (world.getBlockState(mutable).isOf(Blocks.BEDROCK)) {
+                    BlockPos pos = mutable.toImmutable();
                     UUID previous = seenThisPass.get(pos);
-                    if (previous == null || distanceSquared(value, previous, pos) > distanceSquared(value, player.getUuid(), pos)) {
+                    if (previous == null || distanceSquared(value, previous, pos) > distanceSquared(player, pos)) {
                         seenThisPass.put(pos, player.getUuid());
                     }
                 }
             }
         }
         // A watched bedrock block which is no longer bedrock was removed while it was near a player.
-        for (Map.Entry<BlockPos, UUID> entry : new HashMap<>(BEDROCK_WATCHERS).entrySet()) {
-            BlockPos pos = entry.getKey();
-            if (seenThisPass.containsKey(pos)) continue;
-            ServerPlayerEntity watcher = value.getPlayerManager().getPlayer(entry.getValue());
-            if (watcher != null && !PlayerCompat.world(watcher).getBlockState(pos).isOf(Blocks.BEDROCK)
-                    && watcher.squaredDistanceTo(Vec3d.ofCenter(pos)) <= 36.0) {
-                addPending(PENDING_BEDROCK, watcher.getUuid(), 1L);
-            }
-            BEDROCK_WATCHERS.remove(pos);
+        if (!BEDROCK_WATCHERS.isEmpty()) {
+            BEDROCK_WATCHERS.entrySet().removeIf(entry -> {
+                BlockPos pos = entry.getKey();
+                if (seenThisPass.containsKey(pos)) return false;
+                ServerPlayerEntity watcher = value.getPlayerManager().getPlayer(entry.getValue());
+                if (watcher != null && !PlayerCompat.world(watcher).getBlockState(pos).isOf(Blocks.BEDROCK)
+                        && distanceSquared(watcher, pos) <= 36.0) {
+                    addPending(PENDING_BEDROCK, watcher.getUuid(), 1L);
+                }
+                return true;
+            });
         }
         BEDROCK_WATCHERS.putAll(seenThisPass);
     }
 
     private static double distanceSquared(MinecraftServer value, UUID uuid, BlockPos pos) {
         ServerPlayerEntity player = value.getPlayerManager().getPlayer(uuid);
-        return player == null ? Double.MAX_VALUE : player.squaredDistanceTo(Vec3d.ofCenter(pos));
+        return player == null ? Double.MAX_VALUE : distanceSquared(player, pos);
+    }
+
+    private static double distanceSquared(ServerPlayerEntity player, BlockPos pos) {
+        double dx = player.getX() - (pos.getX() + 0.5);
+        double dy = player.getY() - (pos.getY() + 0.5);
+        double dz = player.getZ() - (pos.getZ() + 0.5);
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static void addPending(Map<UUID, Long> pending, UUID uuid, long amount) {
@@ -164,45 +188,51 @@ final class RuntimeMetricTracker {
     }
 
     private static void flush(MinecraftServer value) {
+        if (PENDING_AFK.isEmpty() && PENDING_BEDROCK.isEmpty() && PENDING_ELYTRA.isEmpty()) return;
         LeaderboardState state = LeaderboardState.get(value);
-        PENDING_AFK.forEach((uuid, amount) -> state.addCustomMetric(uuid, RankBoardMod.Metric.AFK_TIME, amount));
-        PENDING_BEDROCK.forEach((uuid, amount) -> state.addCustomMetric(uuid, RankBoardMod.Metric.BEDROCK_BROKEN, amount));
-        PENDING_ELYTRA.forEach((uuid, amount) -> state.addCustomMetric(uuid, RankBoardMod.Metric.ELYTRA_DISTANCE, amount));
-        PENDING_AFK.clear();
-        PENDING_BEDROCK.clear();
-        PENDING_ELYTRA.clear();
+        if (!PENDING_AFK.isEmpty()) {
+            PENDING_AFK.forEach((uuid, amount) -> state.addCustomMetric(uuid, RankBoardMod.Metric.AFK_TIME, amount));
+            PENDING_AFK.clear();
+            LiveStatIndex.markMetricDirty(RankBoardMod.Metric.AFK_TIME);
+        }
+        if (!PENDING_BEDROCK.isEmpty()) {
+            PENDING_BEDROCK.forEach((uuid, amount) -> state.addCustomMetric(uuid, RankBoardMod.Metric.BEDROCK_BROKEN, amount));
+            PENDING_BEDROCK.clear();
+            LiveStatIndex.markMetricDirty(RankBoardMod.Metric.BEDROCK_BROKEN);
+        }
+        if (!PENDING_ELYTRA.isEmpty()) {
+            PENDING_ELYTRA.forEach((uuid, amount) -> state.addCustomMetric(uuid, RankBoardMod.Metric.ELYTRA_DISTANCE, amount));
+            PENDING_ELYTRA.clear();
+            LiveStatIndex.markMetricDirty(RankBoardMod.Metric.ELYTRA_DISTANCE);
+        }
     }
 
-    private static final class Activity {
+    private static final class PlayerState {
         double x;
         double y;
         double z;
         long lastMovementTick;
         long countedTick;
         boolean afk;
-
-        Activity(double x, double y, double z, long lastMovementTick, long countedTick) {
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.lastMovementTick = lastMovementTick;
-            this.countedTick = countedTick;
-        }
-    }
-
-    private static final class FlightActivity {
-        double x;
-        double y;
-        double z;
-        Object world;
+        double flightX;
+        double flightY;
+        double flightZ;
+        Object flightWorld;
         boolean fallFlying;
 
-        FlightActivity(ServerPlayerEntity player) {
-            x = player.getX();
-            y = player.getY();
-            z = player.getZ();
-            world = PlayerCompat.world(player);
-            fallFlying = player.getPose() == EntityPose.GLIDING;
+        PlayerState(ServerPlayerEntity player, long now) {
+            this.x = player.getX();
+            this.y = player.getY();
+            this.z = player.getZ();
+            this.lastMovementTick = now;
+            this.countedTick = now;
+            if (player.getPose() == EntityPose.GLIDING) {
+                this.flightX = this.x;
+                this.flightY = this.y;
+                this.flightZ = this.z;
+                this.flightWorld = PlayerCompat.world(player);
+                this.fallFlying = true;
+            }
         }
     }
 }

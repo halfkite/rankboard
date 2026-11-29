@@ -551,7 +551,11 @@ final class StatReader {
         catch (IllegalArgumentException exception) { return null; }
     }
 
-    private static void prepareItemSets() {
+    static synchronized void ensureItemSetsReady() {
+        if (LiveStatIndex.generation() == 0) prepareItemSets();
+    }
+
+    private static synchronized void prepareItemSets() {
         FOOD_ITEMS.clear();
         BLOCK_ITEMS.clear();
         BLOCK_IDS.clear();
@@ -573,6 +577,7 @@ final class StatReader {
         foodCounterItems = List.copyOf(food);
         blockCounterItems = List.copyOf(placed);
         redstoneCounterItems = List.copyOf(redstone);
+        LiveStatIndex.rebuild(counterBlocks, counterItems, foodCounterItems, blockCounterItems, redstoneCounterItems);
     }
 
     static StatSnapshot fromPlayer(ServerPlayerEntity player) { return fromPlayer(player, null); }

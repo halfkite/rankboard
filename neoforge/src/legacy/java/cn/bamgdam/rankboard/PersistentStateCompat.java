@@ -5,37 +5,48 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.storage.DimensionDataStorage;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 /** Bridges the 1.21.4 SavedData.Factory API and the 1.21.5+ SavedDataType API. */
 final class PersistentStateCompat {
     private static final String MODERN_TYPE = "net.minecraft.world.level.saveddata.SavedDataType";
+    private static final Method COMPUTE_IF_ABSENT = findComputeIfAbsent();
+    private static final boolean LEGACY_API = COMPUTE_IF_ABSENT.getParameterCount() == 2;
 
     private PersistentStateCompat() { }
 
     static LeaderboardState get(MinecraftServer server, String id) {
-        Object storage = server.overworld().getDataStorage();
-        Method compute = findComputeIfAbsent(storage.getClass());
-        Class<?> parameterType = compute.getParameterTypes()[0];
-        Object stateType = createType(parameterType, server, id, compute.getParameterCount() == 2);
-        Object state;
+        DimensionDataStorage storage = server.overworld().getDataStorage();
+        if (LEGACY_API) {
+            return LegacyLoader.get(storage, id);
+        }
+        Class<?> parameterType = COMPUTE_IF_ABSENT.getParameterTypes()[0];
+        Object stateType = createType(parameterType, server, id);
         try {
-            state = compute.getParameterCount() == 2
-                    ? compute.invoke(storage, stateType, id)
-                    : compute.invoke(storage, stateType);
+            return LeaderboardState.class.cast(COMPUTE_IF_ABSENT.invoke(storage, stateType));
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Could not load RankBoard persistent state", unwrap(exception));
         }
-        return LeaderboardState.class.cast(state);
     }
 
-    private static Method findComputeIfAbsent(Class<?> storageClass) {
-        for (Method method : storageClass.getMethods()) {
+    /** Loaded lazily only on 1.21-1.21.4 where SavedData.Factory exists. */
+    private static final class LegacyLoader {
+        private static final net.minecraft.world.level.saveddata.SavedData.Factory<LeaderboardState> FACTORY =
+                new net.minecraft.world.level.saveddata.SavedData.Factory<>(
+                        LeaderboardState::new, LeaderboardState::fromNbt, DataFixTypes.SAVED_DATA_SCOREBOARD);
+
+        static LeaderboardState get(DimensionDataStorage storage, String id) {
+            return storage.computeIfAbsent(FACTORY, id);
+        }
+    }
+
+    private static Method findComputeIfAbsent() {
+        for (Method method : DimensionDataStorage.class.getMethods()) {
             if (method.getName().equals("computeIfAbsent")
                     && (method.getParameterCount() == 1
                     || (method.getParameterCount() == 2 && method.getParameterTypes()[1] == String.class))
@@ -46,15 +57,14 @@ final class PersistentStateCompat {
         throw new IllegalStateException("Could not find DimensionDataStorage.computeIfAbsent");
     }
 
-    private static Object createType(Class<?> parameterType, MinecraftServer server, String id, boolean legacy) {
-        if (legacy) return createLegacyFactory(parameterType);
+    private static Object createType(Class<?> parameterType, MinecraftServer server, String id) {
         try {
             Class<?> modernType = Class.forName(MODERN_TYPE, true, PersistentStateCompat.class.getClassLoader());
             if (!parameterType.isAssignableFrom(modernType)) {
                 throw new IllegalStateException("Unexpected modern saved-data type " + parameterType.getName());
             }
             for (Constructor<?> constructor : modernType.getDeclaredConstructors()) {
-                Object[] arguments = constructorArguments(constructor, server, id, true);
+                Object[] arguments = constructorArguments(constructor, server, id);
                 if (arguments == null) continue;
                 if (!constructor.canAccess(null)) constructor.setAccessible(true);
                 return constructor.newInstance(arguments);
@@ -65,35 +75,16 @@ final class PersistentStateCompat {
         }
     }
 
-    private static Object createLegacyFactory(Class<?> factoryClass) {
-        if (!factoryClass.getName().equals("net.minecraft.world.level.saveddata.SavedData$Factory")) {
-            throw new IllegalStateException("Unexpected legacy saved-data type " + factoryClass.getName());
-        }
-        for (Constructor<?> constructor : factoryClass.getDeclaredConstructors()) {
-            Object[] arguments = constructorArguments(constructor, null, null, false);
-            if (arguments == null) continue;
-            try {
-                if (!constructor.canAccess(null)) constructor.setAccessible(true);
-                return constructor.newInstance(arguments);
-            } catch (ReflectiveOperationException exception) {
-                throw new IllegalStateException("Could not create legacy SavedData.Factory", unwrap(exception));
-            }
-        }
-        throw new IllegalStateException("No compatible SavedData.Factory constructor");
-    }
-
-    private static Object[] constructorArguments(Constructor<?> constructor, MinecraftServer server, String id,
-                                                 boolean modern) {
+    private static Object[] constructorArguments(Constructor<?> constructor, MinecraftServer server, String id) {
         Class<?>[] parameterTypes = constructor.getParameterTypes();
         Object[] arguments = new Object[parameterTypes.length];
         boolean hasId = false;
         boolean hasFactory = false;
-        boolean hasLoader = false;
         boolean hasCodec = false;
         boolean hasFixType = false;
         for (int index = 0; index < parameterTypes.length; index++) {
             Class<?> type = parameterTypes[index];
-            if (type == String.class && modern) {
+            if (type == String.class) {
                 arguments[index] = id;
                 hasId = true;
             } else if (type == DataFixTypes.class) {
@@ -102,19 +93,14 @@ final class PersistentStateCompat {
             } else if (Supplier.class.isAssignableFrom(type)) {
                 arguments[index] = (Supplier<LeaderboardState>) LeaderboardState::new;
                 hasFactory = true;
-            } else if (BiFunction.class.isAssignableFrom(type)) {
-                arguments[index] = (BiFunction<CompoundTag, HolderLookup.Provider, LeaderboardState>) LeaderboardState::fromNbt;
-                hasLoader = true;
-            } else if (type == Codec.class && modern) {
+            } else if (type == Codec.class) {
                 arguments[index] = codec(server.registryAccess());
                 hasCodec = true;
             } else {
                 return null;
             }
         }
-        if (!hasFactory || !hasFixType) return null;
-        if (modern) return hasId && hasCodec ? arguments : null;
-        return hasLoader ? arguments : null;
+        return hasId && hasFactory && hasFixType && hasCodec ? arguments : null;
     }
 
     private static Codec<LeaderboardState> codec(HolderLookup.Provider lookup) {
@@ -129,7 +115,6 @@ final class PersistentStateCompat {
                 Method method = state.getClass().getMethod(name, CompoundTag.class, HolderLookup.Provider.class);
                 return (CompoundTag) method.invoke(state, new CompoundTag(), lookup);
             } catch (NoSuchMethodException ignored) {
-                // The saved-data override changed name between 1.21.4 and 1.21.5.
             } catch (ReflectiveOperationException exception) {
                 throw new IllegalStateException("Could not serialize RankBoard persistent state", unwrap(exception));
             }

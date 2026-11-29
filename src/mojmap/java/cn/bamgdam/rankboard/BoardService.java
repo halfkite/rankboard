@@ -39,6 +39,7 @@ final class BoardService {
     private static final Map<ActivityKey, Long> LAST_ACTIVITY_VALUES = new HashMap<>();
     private static final Map<RankBoardMod.Metric, ActivityRate> ACTIVITY_RATES = new EnumMap<>(RankBoardMod.Metric.class);
     private static Selection globalSelection;
+    private static int fallbackPollTicks;
     private BoardService() { }
 
     static boolean canReceive(ServerPlayer player) {
@@ -69,6 +70,8 @@ final class BoardService {
         LAST_ACTIVITY_VALUES.clear();
         ACTIVITY_RATES.clear();
         globalSelection = null;
+        fallbackPollTicks = 0;
+        LiveStatIndex.clearDirtyMetrics();
     }
 
     static int enable(CommandSourceStack source, RankBoardMod.Period period, RankBoardMod.Metric metric) {
@@ -278,7 +281,7 @@ final class BoardService {
         }
     }
 
-    /** Polls live vanilla statistics and refreshes only scoreboards watching a changed metric. */
+    /** Event-driven live updates when StatHandlerMixin is active; throttled polling fallback otherwise. */
     static void tickActivity(MinecraftServer server) {
         try (var reads = LeaderboardReadScope.open(server)) {
             tickActivityScoped(server);
@@ -288,36 +291,69 @@ final class BoardService {
     private static void tickActivityScoped(MinecraftServer server) {
         RankBoardConfig config = RankBoardConfig.get();
         if (!StatReader.isReady() || !config.scoreboardLiveUpdateEnabled
-                || (SELECTIONS.isEmpty() && OVERVIEW_SELECTIONS.isEmpty() && globalSelection == null)) return;
-        Set<RankBoardMod.Metric> activeMetrics = new HashSet<>();
-        for (Selection selection : SELECTIONS.values()) activeMetrics.add(selection.metric);
-        if (!OVERVIEW_SELECTIONS.isEmpty()) for (RankBoardMod.Metric metric : RankBoardMod.Metric.values()) activeMetrics.add(metric);
-        if (globalSelection != null) activeMetrics.add(globalSelection.metric);
+                || (SELECTIONS.isEmpty() && OVERVIEW_SELECTIONS.isEmpty() && globalSelection == null)) {
+            LiveStatIndex.clearDirtyMetrics();
+            return;
+        }
+        int activeMask = 0;
+        if (!OVERVIEW_SELECTIONS.isEmpty()) {
+            activeMask = -1;
+        } else {
+            for (Selection selection : SELECTIONS.values()) activeMask |= 1 << selection.metric.ordinal();
+            if (globalSelection != null) activeMask |= 1 << globalSelection.metric.ordinal();
+        }
         long now = System.currentTimeMillis();
-        Set<RankBoardMod.Metric> changedMetrics = new HashSet<>();
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            for (RankBoardMod.Metric metric : activeMetrics) {
-                long value;
-                try { value = LeaderboardReadScope.read(player, metric); }
-                catch (RuntimeException exception) { continue; }
-                ActivityKey key = new ActivityKey(player.getUUID(), metric);
-                Long previous = LAST_ACTIVITY_VALUES.put(key, value);
-                if (previous == null || previous == value) continue;
-                changedMetrics.add(metric);
-            }
-        }
         boolean refreshed = false;
-        for (RankBoardMod.Metric metric : changedMetrics) {
-            ActivityRate rate = ACTIVITY_RATES.computeIfAbsent(metric, ignored -> new ActivityRate());
-            if (rate.shouldSend(now, config.scoreboardLiveUpdateWindowSeconds * 1000L,
-                    config.scoreboardLiveUpdateThreshold, config.scoreboardLiveUpdateThrottleSeconds * 1000L)) {
-                refreshMetric(server, metric);
-                refreshed = true;
+        if (LiveStatIndex.isTracking(server)) {
+            int dirty = LiveStatIndex.consumeDirtyMetrics() & activeMask;
+            if (dirty == 0) return;
+            RankBoardMod.Metric[] metrics = RankBoardMod.Metric.values();
+            while (dirty != 0) {
+                int bit = Integer.numberOfTrailingZeros(dirty);
+                dirty &= dirty - 1;
+                RankBoardMod.Metric metric = metrics[bit];
+                ActivityRate rate = ACTIVITY_RATES.computeIfAbsent(metric, ignored -> new ActivityRate());
+                if (rate.shouldSend(now, config.scoreboardLiveUpdateWindowSeconds * 1000L,
+                        config.scoreboardLiveUpdateThreshold, config.scoreboardLiveUpdateThrottleSeconds * 1000L)) {
+                    refreshMetric(server, metric);
+                    refreshed = true;
+                }
+            }
+        } else {
+            if (++fallbackPollTicks < 20) return;
+            fallbackPollTicks = 0;
+            Set<RankBoardMod.Metric> changedMetrics = new HashSet<>();
+            RankBoardMod.Metric[] metrics = RankBoardMod.Metric.values();
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                int remaining = activeMask;
+                while (remaining != 0) {
+                    int bit = Integer.numberOfTrailingZeros(remaining);
+                    remaining &= remaining - 1;
+                    if (bit >= metrics.length) break;
+                    RankBoardMod.Metric metric = metrics[bit];
+                    long value;
+                    try { value = LeaderboardReadScope.read(player, metric); }
+                    catch (RuntimeException exception) { continue; }
+                    ActivityKey key = new ActivityKey(player.getUUID(), metric);
+                    Long previous = LAST_ACTIVITY_VALUES.put(key, value);
+                    if (previous == null || previous == value) continue;
+                    changedMetrics.add(metric);
+                }
+            }
+            for (RankBoardMod.Metric metric : changedMetrics) {
+                ActivityRate rate = ACTIVITY_RATES.computeIfAbsent(metric, ignored -> new ActivityRate());
+                if (rate.shouldSend(now, config.scoreboardLiveUpdateWindowSeconds * 1000L,
+                        config.scoreboardLiveUpdateThreshold, config.scoreboardLiveUpdateThrottleSeconds * 1000L)) {
+                    refreshMetric(server, metric);
+                    refreshed = true;
+                }
             }
         }
-        if (refreshed) for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            RankBoardMod.Period period = OVERVIEW_SELECTIONS.get(player.getUUID());
-            if (period != null) sendOverview(player, period);
+        if (refreshed && !OVERVIEW_SELECTIONS.isEmpty()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                RankBoardMod.Period period = OVERVIEW_SELECTIONS.get(player.getUUID());
+                if (period != null) sendOverview(player, period);
+            }
         }
     }
 

@@ -4,7 +4,8 @@
   "compatibilityLevel": "JAVA_21",
   "server": [
     "PlayerEntityNameMixin",
-    "ServerPlayerListNameMixin"
+    "ServerPlayerListNameMixin",
+    "StatHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

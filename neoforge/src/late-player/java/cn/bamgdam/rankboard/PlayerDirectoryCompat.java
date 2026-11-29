@@ -1,6 +1,7 @@
 package cn.bamgdam.rankboard;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.NameAndId;
 
 import java.util.UUID;
 
@@ -8,12 +9,16 @@ final class PlayerDirectoryCompat {
     private PlayerDirectoryCompat() { }
 
     static boolean isAllowed(MinecraftServer server, UUID uuid, String name) {
-        return PlayerDirectoryBridge.isAllowed(server.getPlayerList().getWhiteList(), uuid, name);
+        return server.getPlayerList().getWhiteList().isWhiteListed(new NameAndId(uuid, name));
     }
 
     static void cache(MinecraftServer server, UUID uuid, String name) {
-        PlayerDirectoryBridge.cache(server, uuid, name);
+        var cache = server.services().nameToIdCache();
+        cache.add(new NameAndId(uuid, name));
+        cache.save();
     }
 
-    static void saveCache(MinecraftServer server) { PlayerDirectoryBridge.saveCache(server); }
+    static void saveCache(MinecraftServer server) {
+        server.services().nameToIdCache().save();
+    }
 }

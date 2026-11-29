@@ -1,40 +1,41 @@
 package cn.bamgdam.rankboard;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.stats.Stats;
 import net.minecraft.stats.Stat;
+import net.minecraft.stats.StatType;
+import net.minecraft.stats.Stats;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
-/** Reads custom statistics whose identifier type changed from ResourceLocation to Identifier. */
+/** Resolves custom statistics across ResourceLocation and Identifier generations without reflection. */
 final class StatCompat {
-    private static final Map<String, Stat<?>> CUSTOM_STATS = new ConcurrentHashMap<>();
+    private static final Map<String, Stat<?>> CUSTOM_STATS = indexCustomStats();
+
     private StatCompat() {}
 
     static long custom(ServerPlayer player, String statName) {
-        return player.getStats().getValue(CUSTOM_STATS.computeIfAbsent(statName, StatCompat::resolve));
+        return player.getStats().getValue(customStat(statName));
     }
 
-    private static Stat<?> resolve(String statName) {
-        try {
-            Field statField = Stats.class.getField(statName);
-            Object identifier = statField.get(null);
-            Object customType = Stats.class.getField("CUSTOM").get(null);
-            Object stat = null;
-            for (Method method : customType.getClass().getMethods()) {
-                if (!method.getName().equals("get") || method.getParameterCount() != 1
-                        || !method.getParameterTypes()[0].isInstance(identifier)) continue;
-                stat = method.invoke(customType, identifier);
-                break;
-            }
-            if (stat == null) throw new NoSuchMethodException("Stats.CUSTOM.get(identifier)");
+    static Stat<?> customStat(String statName) {
+        Stat<?> stat = CUSTOM_STATS.get(statName);
+        if (stat == null) throw new IllegalStateException("Could not find custom statistic " + statName);
+        return stat;
+    }
 
-            return (Stat<?>) stat;
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Could not read custom statistic " + statName, exception);
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Map<String, Stat<?>> indexCustomStats() {
+        Map<String, Stat<?>> stats = new HashMap<>();
+        StatType customType = Stats.CUSTOM;
+        for (Object key : BuiltInRegistries.CUSTOM_STAT) {
+            String id = key.toString();
+            int separator = id.indexOf(':');
+            String path = separator >= 0 ? id.substring(separator + 1) : id;
+            stats.put(path.toUpperCase(Locale.ROOT), customType.get(key));
         }
+        return Map.copyOf(stats);
     }
 }

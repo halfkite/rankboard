@@ -1,40 +1,65 @@
 package cn.bamgdam.rankboard;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.function.Function;
 
 /** Resolves the GameProfile -> NameAndId transition from the running server,
  * rather than linking a family JAR to a single Minecraft point release. */
 final class PlayerDirectoryBridge {
     private PlayerDirectoryBridge() { }
 
-    private static final ClassValue<Method> WHITELIST = new ClassValue<>() {
-        protected Method computeValue(Class<?> type) {
-            return entryMethod(type, boolean.class, "isAllowed", "isWhiteListed", "method_14653");
+    private static final ClassValue<EntryTarget> WHITELIST = new ClassValue<>() {
+        @Override
+        protected EntryTarget computeValue(Class<?> type) {
+            return entryTarget(type, boolean.class, "isAllowed", "isWhiteListed", "method_14653");
         }
     };
-    private static final ClassValue<Method> ADD = new ClassValue<>() {
-        protected Method computeValue(Class<?> type) {
-            return entryMethod(type, void.class, "add", "method_14508");
+    private static final ClassValue<EntryTarget> ADD = new ClassValue<>() {
+        @Override
+        protected EntryTarget computeValue(Class<?> type) {
+            return entryTarget(type, void.class, "add", "method_14508");
         }
     };
-    private static final ClassValue<Method> SAVE = new ClassValue<>() {
-        protected Method computeValue(Class<?> type) {
+    private static final ClassValue<MethodHandle> SAVE = new ClassValue<>() {
+        @Override
+        protected MethodHandle computeValue(Class<?> type) {
             return zeroArg(type, "save", "method_14518");
+        }
+    };
+    private static final ClassValue<MethodHandle> SERVICES_CACHE = new ClassValue<>() {
+        @Override
+        protected MethodHandle computeValue(Class<?> servicesClass) {
+            return zeroArg(servicesClass, "nameToIdCache", "comp_4407");
+        }
+    };
+    private static final ClassValue<Function<Object, Object>> CACHE_ACCESSOR = new ClassValue<>() {
+        @Override
+        protected Function<Object, Object> computeValue(Class<?> serverClass) {
+            MethodHandle legacy = findZeroArg(serverClass, "getUserCache", "getProfileCache", "method_3793");
+            if (legacy != null) return server -> invoke(legacy, server);
+            MethodHandle getServices = zeroArg(serverClass, "getApiServices", "services", "method_73550");
+            return server -> {
+                Object services = invoke(getServices, server);
+                return invoke(SERVICES_CACHE.get(services.getClass()), services);
+            };
         }
     };
 
     static boolean isAllowed(Object whitelist, UUID uuid, String name) {
-        Method method = WHITELIST.get(whitelist.getClass());
-        return (boolean) invoke(method, whitelist, entry(method, uuid, name));
+        EntryTarget target = WHITELIST.get(whitelist.getClass());
+        return (boolean) invoke(target.method(), whitelist, target.entry(uuid, name));
     }
 
     static void cache(Object server, UUID uuid, String name) {
         Object cache = cacheOf(server);
-        Method method = ADD.get(cache.getClass());
-        invoke(method, cache, entry(method, uuid, name));
+        EntryTarget target = ADD.get(cache.getClass());
+        invoke(target.method(), cache, target.entry(uuid, name));
         save(cache);
     }
 
@@ -43,62 +68,60 @@ final class PlayerDirectoryBridge {
     private static void save(Object cache) { invoke(SAVE.get(cache.getClass()), cache); }
 
     private static Object cacheOf(Object server) {
-        // Older servers expose GameProfileCache directly; later servers expose
-        // NameAndIdCache through Services. Do not reference the new classes.
-        Method legacy = findZeroArg(server.getClass(), "getUserCache", "getProfileCache", "method_3793");
-        if (legacy != null) return invoke(legacy, server);
-        Object services = invoke(zeroArg(server.getClass(), "getApiServices", "services", "method_73550"), server);
-        return invoke(zeroArg(services.getClass(), "nameToIdCache", "comp_4407"), services);
+        return CACHE_ACCESSOR.get(server.getClass()).apply(server);
     }
 
-    private static Object entry(Method method, UUID uuid, String name) {
-        try {
-            var constructor = method.getParameterTypes()[0].getConstructor(UUID.class, String.class);
-            constructor.trySetAccessible();
-            return constructor.newInstance(uuid, name);
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Could not create Minecraft player directory entry", exception);
+    private record EntryTarget(MethodHandle method, MethodHandle constructor) {
+        Object entry(UUID uuid, String name) {
+            try {
+                return constructor.invoke(uuid, name);
+            } catch (Throwable throwable) {
+                throw new IllegalStateException("Could not create Minecraft player directory entry", throwable);
+            }
         }
     }
 
-    private static Method entryMethod(Class<?> type, Class<?> result, String... names) {
+    private static EntryTarget entryTarget(Class<?> type, Class<?> result, String... names) {
+        MethodHandles.Lookup lookup = MethodHandles.lookup();
         for (Method method : type.getMethods()) {
             if (!Modifier.isStatic(method.getModifiers()) && !method.isBridge()
                     && method.getParameterCount() == 1 && method.getReturnType() == result
                     && Arrays.asList(names).contains(method.getName())) {
                 try {
-                    method.getParameterTypes()[0].getConstructor(UUID.class, String.class);
+                    Constructor<?> constructor = method.getParameterTypes()[0].getConstructor(UUID.class, String.class);
                     method.trySetAccessible();
-                    return method;
-                } catch (NoSuchMethodException ignored) { }
+                    constructor.trySetAccessible();
+                    return new EntryTarget(lookup.unreflect(method), lookup.unreflectConstructor(constructor));
+                } catch (ReflectiveOperationException ignored) { }
             }
         }
         throw new IllegalStateException("Unsupported Minecraft player directory API: " + type.getName());
     }
 
-    private static Method zeroArg(Class<?> type, String... names) {
-        Method method = findZeroArg(type, names);
+    private static MethodHandle zeroArg(Class<?> type, String... names) {
+        MethodHandle method = findZeroArg(type, names);
         if (method == null) throw new IllegalStateException("Missing Minecraft directory method on " + type.getName());
         return method;
     }
 
-    private static Method findZeroArg(Class<?> type, String... names) {
+    private static MethodHandle findZeroArg(Class<?> type, String... names) {
+        MethodHandles.Lookup lookup = MethodHandles.lookup();
         for (String name : names) {
             try {
                 Method method = type.getMethod(name);
                 if (Modifier.isStatic(method.getModifiers())) continue;
                 method.trySetAccessible();
-                return method;
-            } catch (NoSuchMethodException ignored) { }
+                return lookup.unreflect(method);
+            } catch (ReflectiveOperationException ignored) { }
         }
         return null;
     }
 
-    private static Object invoke(Method method, Object target, Object... arguments) {
+    private static Object invoke(MethodHandle method, Object target, Object... arguments) {
         try {
-            return method.invoke(target, arguments);
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Could not invoke Minecraft player directory API: " + method, exception);
+            return arguments.length == 0 ? method.invoke(target) : method.invoke(target, arguments[0]);
+        } catch (Throwable throwable) {
+            throw new IllegalStateException("Could not invoke Minecraft player directory API: " + method, throwable);
         }
     }
 }

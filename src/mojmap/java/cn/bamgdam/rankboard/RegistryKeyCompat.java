@@ -1,39 +1,31 @@
 package cn.bamgdam.rankboard;
 
-import java.lang.reflect.Method;
 import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
 
-/** Resolves registry identifiers without linking to a version-specific return type. */
+import java.util.Optional;
+
+/** Resolves registry identifiers without linking to a version-specific return type or reflection. */
 final class RegistryKeyCompat {
-    private static final Method KEY_GETTER = keyGetter();
     private RegistryKeyCompat() {}
 
-    static String id(Object registry, Object value) {
-        Object key = invokeRegistryKey(registry, value);
-        return key.toString();
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static String id(Registry<?> registry, Object value) {
+        Optional<?> optional = ((Registry) registry).getResourceKey(value);
+        ResourceKey<?> key = optional.isPresent() ? (ResourceKey<?>) optional.get() : null;
+        if (key == null) throw new IllegalArgumentException("Unregistered value: " + value);
+        String text = key.toString();
+        int slash = text.indexOf(" / ");
+        int end = text.lastIndexOf(']');
+        if (slash >= 0 && end > slash + 3) {
+            return text.substring(slash + 3, end);
+        }
+        throw new IllegalStateException("Unexpected ResourceKey format: " + text);
     }
 
-    static String path(Object registry, Object value) {
+    static String path(Registry<?> registry, Object value) {
         String id = id(registry, value);
         int separator = id.indexOf(':');
         return separator >= 0 ? id.substring(separator + 1) : id;
-    }
-
-    private static Method keyGetter() {
-        try {
-            return Registry.class.getMethod("getKey", Object.class);
-        } catch (NoSuchMethodException exception) {
-            throw new ExceptionInInitializerError(exception);
-        }
-    }
-
-    private static Object invokeRegistryKey(Object registry, Object value) {
-        try {
-            Object key = KEY_GETTER.invoke(registry, value);
-            if (key != null) return key;
-            throw new IllegalArgumentException("Unregistered value: " + value);
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Could not resolve registry key for " + value.getClass().getName(), exception);
-        }
     }
 }

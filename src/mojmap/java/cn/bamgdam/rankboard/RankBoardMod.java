@@ -127,6 +127,7 @@ public final class RankBoardMod implements ModInitializer {
         WebDashboard.stop();
         StatReader.flushPersistentCache(server);
         StatReader.stopWarmup();
+        LeaderboardState.clearCache(server);
         LOOK_MENU_HELD.clear();
     }
 
@@ -1279,15 +1280,20 @@ public final class RankBoardMod implements ModInitializer {
 
     private void handleLookUpSneakMenu(net.minecraft.server.MinecraftServer server) {
         if (!RankBoardConfig.get().lookUpSneakMenuEnabled) return;
+        LeaderboardState state = null;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            boolean active = player.isShiftKeyDown() && player.getXRot() <= -60.0F;
+            if (!active) {
+                if (!LOOK_MENU_HELD.isEmpty()) LOOK_MENU_HELD.remove(player.getUUID());
+                continue;
+            }
             if (PlayerCompat.isFake(player)) continue;
-            if (!LeaderboardState.get(server).isLookMenuEnabled(player.getUUID())) {
+            if (state == null) state = LeaderboardState.get(server);
+            if (!state.isLookMenuEnabled(player.getUUID())) {
                 LOOK_MENU_HELD.remove(player.getUUID());
                 continue;
             }
-            boolean active = player.isShiftKeyDown() && player.getXRot() <= -60.0F;
-            if (active && LOOK_MENU_HELD.add(player.getUUID())) menu(player.createCommandSourceStack());
-            else if (!active) LOOK_MENU_HELD.remove(player.getUUID());
+            if (LOOK_MENU_HELD.add(player.getUUID())) menu(player.createCommandSourceStack());
         }
     }
 
@@ -2094,13 +2100,13 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private static long foodUsed(ServerPlayer player) { return StatReader.foodCounterItems().stream().mapToLong(item -> player.getStats().getValue(Stats.ITEM_USED.get(item))).sum(); }
-    private static long mined(ServerPlayer player) { return StatReader.counterBlocks().stream().mapToLong(block -> player.getStats().getValue(Stats.BLOCK_MINED.get(block))).sum(); }
-    private static long placed(ServerPlayer player) { return StatReader.blockCounterItems().stream().mapToLong(item -> player.getStats().getValue(Stats.ITEM_USED.get(item))).sum(); }
-    private static long dropped(ServerPlayer player) { return StatReader.counterItems().stream().mapToLong(item -> player.getStats().getValue(Stats.ITEM_DROPPED.get(item))).sum(); }
-    private static long pickedUp(ServerPlayer player) { return StatReader.counterItems().stream().mapToLong(item -> player.getStats().getValue(Stats.ITEM_PICKED_UP.get(item))).sum(); }
-    private static long crafted(ServerPlayer player) { return StatReader.counterItems().stream().mapToLong(item -> player.getStats().getValue(Stats.ITEM_CRAFTED.get(item))).sum(); }
-    private static long redstonePlaced(ServerPlayer player) { return StatReader.redstoneCounterItems().stream().mapToLong(item -> player.getStats().getValue(Stats.ITEM_USED.get(item))).sum(); }
+    private static long foodUsed(ServerPlayer player) { return LiveStatIndex.read(player, Metric.FOOD); }
+    private static long mined(ServerPlayer player) { return LiveStatIndex.read(player, Metric.MINED); }
+    private static long placed(ServerPlayer player) { return LiveStatIndex.read(player, Metric.PLACED); }
+    private static long dropped(ServerPlayer player) { return LiveStatIndex.read(player, Metric.DROPPED); }
+    private static long pickedUp(ServerPlayer player) { return LiveStatIndex.read(player, Metric.PICKED_UP); }
+    private static long crafted(ServerPlayer player) { return LiveStatIndex.read(player, Metric.CRAFTED); }
+    private static long redstonePlaced(ServerPlayer player) { return LiveStatIndex.read(player, Metric.REDSTONE_PLACED); }
     static boolean isRedstoneComponent(Item item) {
         String path = RegistryKeyCompat.path(BuiltInRegistries.ITEM, item);
         return REDSTONE_COMPONENTS.contains(path) || path.endsWith("_button") || path.endsWith("_pressure_plate")

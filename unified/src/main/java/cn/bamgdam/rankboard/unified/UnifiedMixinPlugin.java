@@ -15,7 +15,8 @@ public final class UnifiedMixinPlugin implements IMixinConfigPlugin {
     @Override public List<String> getMixins() {
         if (MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) return List.of();
         String family = UnifiedRuntime.implementationPackage().substring("cn.bamgdam.rankboard.impl.".length());
-        return List.of(family + ".PlayerEntityNameMixin", family + ".ServerPlayerListNameMixin");
+        return List.of(family + ".PlayerEntityNameMixin", family + ".ServerPlayerListNameMixin",
+                family + ".StatHandlerMixin");
     }
     @Override public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo info) { }
     @Override public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo info) { }

@@ -29,7 +29,7 @@ final class LeaderboardReadScope implements AutoCloseable {
     static long read(ServerPlayer player, RankBoardMod.Metric metric) {
         Context context = CURRENT.get();
         if (context == null || context.server != PlayerCompat.server(player)) return metric.read(player);
-        return context.values.computeIfAbsent(player.getUUID(), ignored -> new EnumMap<>(RankBoardMod.Metric.class))
+        return context.values().computeIfAbsent(player.getUUID(), ignored -> new EnumMap<>(RankBoardMod.Metric.class))
                 .computeIfAbsent(metric, ignored -> metric.read(player));
     }
 
@@ -37,7 +37,7 @@ final class LeaderboardReadScope implements AutoCloseable {
                                           RankBoardMod.Metric metric, Supplier<List<RankBoardMod.Entry>> reader) {
         Context context = CURRENT.get();
         if (context == null || context.server != server) return reader.get();
-        return context.rankings.computeIfAbsent(new Selection(period, metric), ignored -> reader.get());
+        return context.rankings().computeIfAbsent(new Selection(period, metric), ignored -> reader.get());
     }
 
     @Override public void close() {
@@ -47,9 +47,20 @@ final class LeaderboardReadScope implements AutoCloseable {
 
     private static final class Context {
         final MinecraftServer server;
-        final Map<UUID, EnumMap<RankBoardMod.Metric, Long>> values = new HashMap<>();
-        final Map<Selection, List<RankBoardMod.Entry>> rankings = new HashMap<>();
+        Map<UUID, EnumMap<RankBoardMod.Metric, Long>> values;
+        Map<Selection, List<RankBoardMod.Entry>> rankings;
+
         Context(MinecraftServer server) { this.server = server; }
+
+        Map<UUID, EnumMap<RankBoardMod.Metric, Long>> values() {
+            if (values == null) values = new HashMap<>();
+            return values;
+        }
+
+        Map<Selection, List<RankBoardMod.Entry>> rankings() {
+            if (rankings == null) rankings = new HashMap<>();
+            return rankings;
+        }
     }
 
     private record Selection(RankBoardMod.Period period, RankBoardMod.Metric metric) { }

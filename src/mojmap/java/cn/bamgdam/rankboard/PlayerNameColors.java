@@ -9,8 +9,16 @@ import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.PlayerTeam;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Method;
+import java.util.EnumMap;
+import java.util.Optional;
+import java.util.function.BiConsumer;
+
 public final class PlayerNameColors {
     private static final String TEAM_PREFIX = "rbc_";
+    private static final BiConsumer<PlayerTeam, ChatFormatting> TEAM_COLOR_SETTER = resolveTeamColorSetter();
 
     private PlayerNameColors() { }
 
@@ -69,22 +77,41 @@ public final class PlayerNameColors {
         return preference != null && preference.carousel();
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private static void setTeamColor(PlayerTeam team, ChatFormatting color) {
+        TEAM_COLOR_SETTER.accept(team, color);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static BiConsumer<PlayerTeam, ChatFormatting> resolveTeamColorSetter() {
         try {
-            for (java.lang.reflect.Method method : PlayerTeam.class.getMethods()) {
+            PlayerTeam.class.getMethod("setColor", ChatFormatting.class);
+            return PlayerTeam::setColor;
+        } catch (NoSuchMethodException ignored) { }
+        try {
+            for (Method method : PlayerTeam.class.getMethods()) {
                 if (!method.getName().equals("setColor") || method.getParameterCount() != 1) continue;
                 Class<?> parameter = method.getParameterTypes()[0];
-                if (parameter == ChatFormatting.class) method.invoke(team, color);
-                else {
+                if (parameter == Optional.class) {
+                    MethodHandle handle = MethodHandles.lookup().unreflect(method);
                     Class<? extends Enum> teamColorClass = (Class<? extends Enum>) Class.forName("net.minecraft.world.scores.TeamColor");
-                    Object teamColor = Enum.valueOf(teamColorClass, color.name());
-                    method.invoke(team, java.util.Optional.of(teamColor));
+                    EnumMap<ChatFormatting, Optional<?>> cached = new EnumMap<>(ChatFormatting.class);
+                    for (Object constant : teamColorClass.getEnumConstants()) {
+                        Enum<?> teamColor = (Enum<?>) constant;
+                        cached.put(ChatFormatting.valueOf(teamColor.name()), Optional.of(constant));
+                    }
+                    return (team, color) -> {
+                        Optional<?> mapped = cached.get(color);
+                        if (mapped == null) return;
+                        try { handle.invoke(team, mapped); }
+                        catch (Throwable throwable) {
+                            RankBoardMod.LOGGER.warn("Could not apply RankBoard overhead name color", throwable);
+                        }
+                    };
                 }
-                return;
             }
         } catch (ReflectiveOperationException exception) {
-            RankBoardMod.LOGGER.warn("Could not apply RankBoard overhead name color", exception);
+            RankBoardMod.LOGGER.warn("Could not bind RankBoard overhead name color setter", exception);
         }
+        return (team, color) -> { };
     }
 }

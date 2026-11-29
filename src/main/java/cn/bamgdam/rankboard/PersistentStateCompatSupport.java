@@ -5,38 +5,49 @@ import net.minecraft.datafixer.DataFixTypes;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.PersistentState;
 import net.minecraft.world.PersistentStateManager;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Selects the matching persistent-state API without linking version-specific Minecraft classes. */
 final class PersistentStateCompatSupport {
+    private static final Method GET_OR_CREATE = findGetOrCreate();
+    private static final boolean LEGACY_API = GET_OR_CREATE.getParameterCount() == 2;
+
     private PersistentStateCompatSupport() { }
 
     static LeaderboardState get(MinecraftServer server, String id) {
         PersistentStateManager manager = server.getOverworld().getPersistentStateManager();
-        Method getOrCreate = findGetOrCreate(manager.getClass());
-        Class<?> typeClass = getOrCreate.getParameterTypes()[0];
-        Object stateType = createStateType(typeClass, server, id, getOrCreate.getParameterCount() == 2);
+        if (LEGACY_API) {
+            return LegacyLoader.get(manager, id);
+        }
+        Class<?> typeClass = GET_OR_CREATE.getParameterTypes()[0];
+        Object stateType = createStateType(typeClass, server, id);
         try {
-            Object state = getOrCreate.getParameterCount() == 1
-                    ? getOrCreate.invoke(manager, stateType)
-                    : getOrCreate.invoke(manager, stateType, id);
-            return (LeaderboardState) state;
+            return (LeaderboardState) GET_OR_CREATE.invoke(manager, stateType);
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Could not load RankBoard persistent state", unwrap(exception));
         }
     }
 
-    private static Method findGetOrCreate(Class<?> managerClass) {
-        for (Method method : managerClass.getMethods()) {
+    /** Loaded lazily only on 1.21-1.21.4 where PersistentState.Type exists. */
+    private static final class LegacyLoader {
+        private static final net.minecraft.world.PersistentState.Type<LeaderboardState> TYPE =
+                new net.minecraft.world.PersistentState.Type<>(
+                        LeaderboardState::new, LeaderboardState::fromNbt, DataFixTypes.SAVED_DATA_SCOREBOARD);
+
+        static LeaderboardState get(PersistentStateManager manager, String id) {
+            return manager.getOrCreate(TYPE, id);
+        }
+    }
+
+    private static Method findGetOrCreate() {
+        for (Method method : PersistentStateManager.class.getMethods()) {
             if ((method.getName().equals("method_17924") || method.getName().equals("getOrCreate"))
                     && method.getReturnType().isAssignableFrom(LeaderboardState.class)
                     && (method.getParameterCount() == 1
@@ -47,9 +58,9 @@ final class PersistentStateCompatSupport {
         throw new IllegalStateException("Could not find Minecraft PersistentStateManager.getOrCreate");
     }
 
-    private static Object createStateType(Class<?> typeClass, MinecraftServer server, String id, boolean legacyType) {
+    private static Object createStateType(Class<?> typeClass, MinecraftServer server, String id) {
         for (Constructor<?> constructor : typeClass.getDeclaredConstructors()) {
-            Object[] arguments = constructorArguments(constructor, server, id, legacyType);
+            Object[] arguments = constructorArguments(constructor, server, id);
             if (arguments == null) continue;
             try {
                 constructor.setAccessible(true);
@@ -63,8 +74,7 @@ final class PersistentStateCompatSupport {
                 + typeClass.getName());
     }
 
-    private static Object[] constructorArguments(Constructor<?> constructor, MinecraftServer server, String id,
-                                                 boolean legacyType) {
+    private static Object[] constructorArguments(Constructor<?> constructor, MinecraftServer server, String id) {
         Class<?>[] parameterTypes = constructor.getParameterTypes();
         Type[] genericTypes = constructor.getGenericParameterTypes();
         Object[] arguments = new Object[parameterTypes.length];
@@ -72,7 +82,6 @@ final class PersistentStateCompatSupport {
         boolean hasDataFixType = false;
         boolean hasFactory = false;
         boolean hasCodec = false;
-        boolean hasLoader = false;
 
         for (int index = 0; index < parameterTypes.length; index++) {
             Class<?> parameterType = parameterTypes[index];
@@ -85,10 +94,6 @@ final class PersistentStateCompatSupport {
             } else if (Supplier.class.isAssignableFrom(parameterType)) {
                 arguments[index] = (Supplier<LeaderboardState>) LeaderboardState::new;
                 hasFactory = true;
-            } else if (BiFunction.class.isAssignableFrom(parameterType)) {
-                arguments[index] = (BiFunction<NbtCompound, RegistryWrapper.WrapperLookup, LeaderboardState>)
-                        LeaderboardState::fromNbt;
-                hasLoader = true;
             } else if (parameterType == Codec.class) {
                 arguments[index] = codec(server.getRegistryManager());
                 hasCodec = true;
@@ -106,7 +111,7 @@ final class PersistentStateCompatSupport {
                 return null;
             }
         }
-        return (hasId || legacyType) && hasDataFixType && hasFactory && (hasCodec || hasLoader) ? arguments : null;
+        return hasId && hasDataFixType && hasFactory && hasCodec ? arguments : null;
     }
 
     private static RegistryWrapper.WrapperLookup registryLookup(Object context, MinecraftServer server) {
@@ -116,9 +121,7 @@ final class PersistentStateCompatSupport {
                         && RegistryWrapper.WrapperLookup.class.isAssignableFrom(method.getReturnType())) {
                     try {
                         return (RegistryWrapper.WrapperLookup) method.invoke(context);
-                    } catch (ReflectiveOperationException ignored) {
-                        // Try the context's world accessor below.
-                    }
+                    } catch (ReflectiveOperationException ignored) { }
                 }
             }
             for (Method method : context.getClass().getMethods()) {
@@ -132,9 +135,7 @@ final class PersistentStateCompatSupport {
                             return (RegistryWrapper.WrapperLookup) worldMethod.invoke(world);
                         }
                     }
-                } catch (ReflectiveOperationException ignored) {
-                    // Context accessors vary between Minecraft patch releases.
-                }
+                } catch (ReflectiveOperationException ignored) { }
             }
         }
         return server.getRegistryManager();

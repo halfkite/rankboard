@@ -72,7 +72,8 @@ tasks.register('generateNeoForgeSources') {
                     'cn/bamgdam/rankboard/LatestCommandPermissionCompat.java',
                     'cn/bamgdam/rankboard/LatestPersistentStateCompat.java',
                     'cn/bamgdam/rankboard/ModernNbtCompat.java',
-                    'cn/bamgdam/rankboard/ModernTextCompat.java']) return
+                    'cn/bamgdam/rankboard/ModernTextCompat.java',
+                    'cn/bamgdam/rankboard/ProfileCompat.java']) return
             def target = new File(outputRoot, relative)
             target.parentFile.mkdirs()
             def text = source.getText('UTF-8').replace('\r\n', '\n')

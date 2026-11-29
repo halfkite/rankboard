@@ -127,6 +127,7 @@ public final class RankBoardMod implements ModInitializer {
         WebDashboard.stop();
         StatReader.flushPersistentCache(server);
         StatReader.stopWarmup();
+        LeaderboardState.clearCache(server);
         LOOK_MENU_HELD.clear();
     }
 
@@ -1279,15 +1280,20 @@ public final class RankBoardMod implements ModInitializer {
 
     private void handleLookUpSneakMenu(net.minecraft.server.MinecraftServer server) {
         if (!RankBoardConfig.get().lookUpSneakMenuEnabled) return;
+        LeaderboardState state = null;
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            boolean active = player.isSneaking() && player.getPitch() <= -60.0F;
+            if (!active) {
+                if (!LOOK_MENU_HELD.isEmpty()) LOOK_MENU_HELD.remove(player.getUuid());
+                continue;
+            }
             if (PlayerCompat.isFake(player)) continue;
-            if (!LeaderboardState.get(server).isLookMenuEnabled(player.getUuid())) {
+            if (state == null) state = LeaderboardState.get(server);
+            if (!state.isLookMenuEnabled(player.getUuid())) {
                 LOOK_MENU_HELD.remove(player.getUuid());
                 continue;
             }
-            boolean active = player.isSneaking() && player.getPitch() <= -60.0F;
-            if (active && LOOK_MENU_HELD.add(player.getUuid())) menu(PlayerCompat.source(player));
-            else if (!active) LOOK_MENU_HELD.remove(player.getUuid());
+            if (LOOK_MENU_HELD.add(player.getUuid())) menu(PlayerCompat.source(player));
         }
     }
 
@@ -2095,13 +2101,13 @@ public final class RankBoardMod implements ModInitializer {
     }
 
     private static long custom(ServerPlayerEntity player, net.minecraft.util.Identifier stat) { return player.getStatHandler().getStat(Stats.CUSTOM.getOrCreateStat(stat)); }
-    private static long foodUsed(ServerPlayerEntity player) { return StatReader.foodCounterItems().stream().mapToLong(item -> player.getStatHandler().getStat(Stats.USED.getOrCreateStat(item))).sum(); }
-    private static long mined(ServerPlayerEntity player) { return StatReader.counterBlocks().stream().mapToLong(block -> player.getStatHandler().getStat(Stats.MINED.getOrCreateStat(block))).sum(); }
-    private static long placed(ServerPlayerEntity player) { return StatReader.blockCounterItems().stream().mapToLong(item -> player.getStatHandler().getStat(Stats.USED.getOrCreateStat(item))).sum(); }
-    private static long dropped(ServerPlayerEntity player) { return StatReader.counterItems().stream().mapToLong(item -> player.getStatHandler().getStat(Stats.DROPPED.getOrCreateStat(item))).sum(); }
-    private static long pickedUp(ServerPlayerEntity player) { return StatReader.counterItems().stream().mapToLong(item -> player.getStatHandler().getStat(Stats.PICKED_UP.getOrCreateStat(item))).sum(); }
-    private static long crafted(ServerPlayerEntity player) { return StatReader.counterItems().stream().mapToLong(item -> player.getStatHandler().getStat(Stats.CRAFTED.getOrCreateStat(item))).sum(); }
-    private static long redstonePlaced(ServerPlayerEntity player) { return StatReader.redstoneCounterItems().stream().mapToLong(item -> player.getStatHandler().getStat(Stats.USED.getOrCreateStat(item))).sum(); }
+    private static long foodUsed(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.FOOD); }
+    private static long mined(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.MINED); }
+    private static long placed(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.PLACED); }
+    private static long dropped(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.DROPPED); }
+    private static long pickedUp(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.PICKED_UP); }
+    private static long crafted(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.CRAFTED); }
+    private static long redstonePlaced(ServerPlayerEntity player) { return LiveStatIndex.read(player, Metric.REDSTONE_PLACED); }
     private static long afkTime(ServerPlayerEntity player) {
         try { return LeaderboardState.get(PlayerCompat.server(player)).customMetric(player.getUuid(), Metric.AFK_TIME); }
         catch (RuntimeException ignored) { return 0L; }

@@ -34,6 +34,8 @@ public final class LeaderboardState extends SavedData {
     private static final String HISTORY_SCHEMA = "4";
     private static final LocalTime COMPLETE_BOUNDARY_LIMIT = LocalTime.of(0, 5);
     private static final Set<MinecraftServer> STORAGE_PREPARED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static volatile MinecraftServer cachedServer;
+    private static volatile LeaderboardState cachedState;
     private final Map<RankBoardMod.Period, PeriodData> periods = new EnumMap<>(RankBoardMod.Period.class);
     private boolean whitelistOnly;
     // New worlds choose a whitelist mode from the RankBoard menu. Worlds saved
@@ -59,8 +61,28 @@ public final class LeaderboardState extends SavedData {
     LeaderboardState() { }
 
     public static LeaderboardState get(MinecraftServer server) {
+        if (server == cachedServer) {
+            LeaderboardState state = cachedState;
+            if (state != null) return state;
+        }
+        return loadAndCache(server);
+    }
+
+    private static synchronized LeaderboardState loadAndCache(MinecraftServer server) {
+        if (server == cachedServer && cachedState != null) return cachedState;
         prepareStorage(server);
-        return PersistentStateCompat.get(server, STATE_ID);
+        LeaderboardState state = PersistentStateCompat.get(server, STATE_ID);
+        cachedServer = server;
+        cachedState = state;
+        return state;
+    }
+
+    static synchronized void clearCache(MinecraftServer server) {
+        if (server == null || server == cachedServer) {
+            cachedServer = null;
+            cachedState = null;
+        }
+        STORAGE_PREPARED.remove(server);
     }
 
     private static synchronized void prepareStorage(MinecraftServer server) {

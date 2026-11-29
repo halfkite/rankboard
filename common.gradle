@@ -1,0 +1,241 @@
+final String modLoader = project.property('loader').toString()
+final boolean isFabric = modLoader == 'fabric'
+final int mcVersion = project.property('mc_version_int').toString().toInteger()
+final boolean unobfuscated = mcVersion >= 260000
+final int javaMajor = unobfuscated ? 25 : 21
+
+if (isFabric) {
+    apply plugin: unobfuscated ? 'net.fabricmc.fabric-loom' : 'fabric-loom'
+} else {
+    apply plugin: 'net.neoforged.moddev'
+}
+
+group = project.maven_group
+version = "${project.mod_version}+${modLoader}+mc${project.artifact_mc_version}"
+base.archivesName = project.archives_base_name
+
+java {
+    sourceCompatibility = JavaVersion.toVersion(javaMajor)
+    targetCompatibility = JavaVersion.toVersion(javaMajor)
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(javaMajor)
+    }
+}
+
+repositories {
+    mavenCentral()
+    if (isFabric) {
+        maven { url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+def preprocessedJavaDir = layout.buildDirectory.dir('preprocessed/main/java')
+
+static boolean evalPreprocessExpr(String expr, int mc, boolean fabric) {
+    String normalized = expr.trim()
+    List<String> orParts = normalized.split('\\|\\|', -1) as List<String>
+    for (String orPart : orParts) {
+        boolean andOk = true
+        List<String> andParts = orPart.split('&&', -1) as List<String>
+        for (String rawTerm : andParts) {
+            String term = rawTerm.trim()
+            while (term.startsWith('(') && term.endsWith(')')) {
+                term = term.substring(1, term.length() - 1).trim()
+            }
+            boolean negate = false
+            while (term.startsWith('!')) {
+                negate = !negate
+                term = term.substring(1).trim()
+            }
+            boolean result
+            def matcher = (term =~ /^(MC|FABRIC|NEOFORGE)\s*(>=|<=|==|!=|>|<)\s*([0-9_]+)$/)
+            if (matcher.matches()) {
+                String sym = matcher.group(1)
+                String op = matcher.group(2)
+                int rhs = matcher.group(3).replace('_', '').toInteger()
+                int lhs = sym == 'MC' ? mc : (sym == 'FABRIC' ? (fabric ? 1 : 0) : (fabric ? 0 : 1))
+                result = switch (op) {
+                    case '>=' -> lhs >= rhs
+                    case '<=' -> lhs <= rhs
+                    case '>' -> lhs > rhs
+                    case '<' -> lhs < rhs
+                    case '==' -> lhs == rhs
+                    case '!=' -> lhs != rhs
+                    default -> false
+                }
+            } else if (term == 'FABRIC') {
+                result = fabric
+            } else if (term == 'NEOFORGE') {
+                result = !fabric
+            } else {
+                throw new GradleException("Unsupported //#if expression: '${expr}' (term '${term}')")
+            }
+            if (negate) result = !result
+            if (!result) {
+                andOk = false
+                break
+            }
+        }
+        if (andOk) return true
+    }
+    return false
+}
+
+tasks.register('preprocessSources') {
+    def sourceRoot = rootProject.file('src/main/java')
+    inputs.dir(sourceRoot)
+    inputs.property('mcVersion', mcVersion)
+    inputs.property('modLoader', modLoader)
+    outputs.dir(preprocessedJavaDir)
+    doLast {
+        def outputRoot = preprocessedJavaDir.get().asFile
+        delete outputRoot
+        sourceRoot.eachFileRecurse { File source ->
+            if (!source.isFile() || !source.name.endsWith('.java')) return
+            def relative = sourceRoot.toPath().relativize(source.toPath()).toString()
+            def target = new File(outputRoot, relative)
+            target.parentFile.mkdirs()
+
+            def lines = source.getText('UTF-8').replace('\r\n', '\n').split('\n', -1) as List<String>
+            List<boolean[]> stack = []
+            StringBuilder out = new StringBuilder((int) source.length() + 64)
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines[i]
+                String trimmed = line.trim()
+                boolean parentActive = stack.isEmpty() ? true : stack.last()[2]
+                if (trimmed.startsWith('//#if ')) {
+                    String expr = trimmed.substring(6).trim()
+                    boolean take = parentActive && evalPreprocessExpr(expr, mcVersion, isFabric)
+                    stack.add([parentActive, take, take] as boolean[])
+                    out.append('\n')
+                } else if (trimmed.startsWith('//#elseif ')) {
+                    if (stack.isEmpty()) throw new GradleException("Unexpected //#elseif in ${relative}:${i + 1}")
+                    boolean[] top = stack.last()
+                    boolean take = top[0] && !top[1] && evalPreprocessExpr(trimmed.substring(10).trim(), mcVersion, isFabric)
+                    top[1] = top[1] || take
+                    top[2] = take
+                    out.append('\n')
+                } else if (trimmed == '//#else') {
+                    if (stack.isEmpty()) throw new GradleException("Unexpected //#else in ${relative}:${i + 1}")
+                    boolean[] top = stack.last()
+                    boolean take = top[0] && !top[1]
+                    top[1] = true
+                    top[2] = take
+                    out.append('\n')
+                } else if (trimmed == '//#endif') {
+                    if (stack.isEmpty()) throw new GradleException("Unexpected //#endif in ${relative}:${i + 1}")
+                    stack.remove(stack.size() - 1)
+                    out.append('\n')
+                } else {
+                    if (parentActive) {
+                        String cleaned = line.replaceFirst('^(\\s*)//\\$\\$ ?', '$1')
+                        out.append(cleaned)
+                    }
+                    if (i < lines.size() - 1) out.append('\n')
+                }
+            }
+            if (!stack.isEmpty()) throw new GradleException("Unclosed //#if in ${relative}")
+            target.setText(out.toString(), 'UTF-8')
+        }
+    }
+}
+
+sourceSets.main.java.setSrcDirs([preprocessedJavaDir])
+sourceSets.main.resources.setSrcDirs([rootProject.file('src/main/resources')])
+tasks.named('compileJava').configure {
+    dependsOn 'preprocessSources'
+}
+
+if (isFabric) {
+    dependencies {
+        minecraft "com.mojang:minecraft:${project.minecraft_version}"
+        if (!unobfuscated) {
+            mappings loom.officialMojangMappings()
+        }
+        def loaderDep = "net.fabricmc:fabric-loader:${project.loader_version}"
+        def fabricApiDep = "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+        if (unobfuscated) {
+            implementation loaderDep
+            implementation fabricApiDep
+        } else {
+            modImplementation loaderDep
+            modImplementation fabricApiDep
+        }
+    }
+    loom {
+        mixin {
+            useLegacyMixinAp = !unobfuscated
+        }
+    }
+} else {
+    neoForge {
+        version = project.neo_version
+        runs {
+            server {
+                server()
+                programArgument '--nogui'
+                gameDirectory = project.findProperty('rankboard_run_directory') != null
+                        ? file(project.property('rankboard_run_directory'))
+                        : layout.buildDirectory.dir('run-server').get().asFile
+            }
+        }
+        if (!project.hasProperty('smoke_run')) {
+            mods {
+                rankboard {
+                    sourceSet(sourceSets.main)
+                }
+            }
+        }
+    }
+}
+
+processResources {
+    dependsOn rootProject.tasks.named('webBuild')
+    def compatibilityLevel = "JAVA_${javaMajor}"
+    if (isFabric) {
+        exclude 'META-INF/neoforge.mods.toml'
+        inputs.property 'version', project.version
+        inputs.property 'minecraft_dependency', project.minecraft_dependency
+        inputs.property 'minimum_loader_version', project.minimum_loader_version
+        inputs.property 'minimum_java_version', javaMajor.toString()
+        inputs.property 'compatibility_level', compatibilityLevel
+        filesMatching('fabric.mod.json') {
+            expand 'version': project.version,
+                    'minecraft_version': project.minecraft_dependency,
+                    'minimum_loader_version': project.minimum_loader_version,
+                    'minimum_java_version': javaMajor.toString()
+        }
+    } else {
+        exclude 'fabric.mod.json'
+        def values = [
+                loader_version_range: project.loader_version_range,
+                mod_license: project.mod_license,
+                mod_id: project.mod_id,
+                mod_version: project.version,
+                mod_name: project.mod_name,
+                neo_version: project.neo_dependency_version,
+                minecraft_version_range: project.minecraft_version_range
+        ]
+        inputs.properties(values)
+        inputs.property 'compatibility_level', compatibilityLevel
+        filesMatching('META-INF/neoforge.mods.toml') {
+            expand values
+        }
+    }
+    filesMatching('rankboard.mixins.json') {
+        expand 'compatibility_level': compatibilityLevel
+    }
+    from(rootProject.file('web/dist')) {
+        into 'rankboard-web'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = javaMajor
+}
+
+tasks.withType(org.gradle.api.tasks.bundling.AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

@@ -1,7 +1,7 @@
 package cn.bamgdam.rankboard;
 
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.commands.CommandSourceStack;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -213,7 +213,7 @@ final class RankBoardConfig {
     static RankBoardConfig get() { return current; }
 
     static Path configDirectory(MinecraftServer server) {
-        return server.getRunDirectory().resolve("config").resolve("rankboard");
+        return server.getServerDirectory().resolve("config").resolve("rankboard");
     }
 
     static List<String> optionKeys() {
@@ -265,7 +265,7 @@ final class RankBoardConfig {
         return value;
     }
 
-    boolean helpVisible(ServerCommandSource source) {
+    boolean helpVisible(CommandSourceStack source) {
         return switch (helpVisibility) {
             case ALL -> true;
             case OP -> CommandPermissionCompat.has(source, 2);
@@ -275,8 +275,8 @@ final class RankBoardConfig {
 
     String displayName(MinecraftServer server) {
         if (!welcomeName.isEmpty() && !welcomeName.equalsIgnoreCase("auto")) return welcomeName;
-        if (!server.isDedicated()) return server.getSaveProperties().getLevelName();
-        Path propertiesPath = server.getRunDirectory().resolve("server.properties");
+        if (!server.isDedicatedServer()) return server.getWorldData().getLevelName();
+        Path propertiesPath = server.getServerDirectory().resolve("server.properties");
         Properties serverProperties = new Properties();
         try (Reader reader = Files.newBufferedReader(propertiesPath, StandardCharsets.UTF_8)) {
             serverProperties.load(reader);
@@ -285,7 +285,7 @@ final class RankBoardConfig {
                     .replace("\\n", " ").strip();
             return motd.isEmpty() ? "Minecraft Server" : motd;
         } catch (IOException exception) {
-            return server.getSaveProperties().getLevelName();
+            return server.getWorldData().getLevelName();
         }
     }
 
@@ -304,7 +304,7 @@ final class RankBoardConfig {
                                                        FileKind fileKind) throws IOException {
         Path directory = configDirectory(server);
         Path target = directory.resolve(fileName);
-        Path legacy = server.getRunDirectory().resolve(fileName);
+        Path legacy = server.getServerDirectory().resolve(fileName);
         Properties properties = new Properties();
         boolean targetExists = Files.isRegularFile(target);
         if (targetExists) loadInto(target, properties, false);
@@ -374,8 +374,8 @@ final class RankBoardConfig {
                 writer.write(READ_LEGACY_CONFIG + "="
                         + properties.getProperty(READ_LEGACY_CONFIG, "true") + "\n");
                 writer.write(fileKind == FileKind.MAIN
-                        ? "# RankBoard 主配置（Minecraft 1.21.x）\n"
-                        : "# RankBoard 网页配置（Minecraft 1.21.x）\n");
+                        ? "# RankBoard 主配置（Minecraft 26.x）\n"
+                        : "# RankBoard 网页配置（Minecraft 26.x）\n");
                 writer.write("# 可手动编辑，也可由 OP 使用 /leaderboard config set <配置项> <值> 修改。\n");
                 writer.write("# 修改前请阅读每项说明；布尔值使用 true 或 false。\n");
                 String previousSection = null;

@@ -1,11 +1,11 @@
 package cn.bamgdam.rankboard;
 
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.EntityPose;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -45,19 +45,19 @@ final class RuntimeMetricTracker {
         server = null;
     }
 
-    static void join(MinecraftServer value, ServerPlayerEntity player) {
+    static void join(MinecraftServer value, ServerPlayer player) {
         if (server != value) start(value);
-        if (player.getStatHandler() instanceof StatTotalsAccess access) {
+        if (player.getStats() instanceof StatTotalsAccess access) {
             access.rankboard$invalidateTotals();
         }
-        PLAYER_STATES.put(player.getUuid(), new PlayerState(player, tick));
-        LeaderboardState.get(value).ensureCustomMetric(player.getUuid(), RankBoardMod.Metric.ELYTRA_DISTANCE,
+        PLAYER_STATES.put(player.getUUID(), new PlayerState(player, tick));
+        LeaderboardState.get(value).ensureCustomMetric(player.getUUID(), RankBoardMod.Metric.ELYTRA_DISTANCE,
                 RankBoardMod.Metric.ELYTRA_DISTANCE.read(player));
     }
 
-    static void disconnect(MinecraftServer value, ServerPlayerEntity player) {
+    static void disconnect(MinecraftServer value, ServerPlayer player) {
         if (server != value) return;
-        PlayerState state = PLAYER_STATES.remove(player.getUuid());
+        PlayerState state = PLAYER_STATES.remove(player.getUUID());
         if (state != null) {
             process(player, state, tick);
             processFlight(player, state);
@@ -68,11 +68,11 @@ final class RuntimeMetricTracker {
     static void tick(MinecraftServer value) {
         if (server != value) start(value);
         tick++;
-        for (ServerPlayerEntity player : value.getPlayerManager().getPlayerList()) {
-            PlayerState state = PLAYER_STATES.get(player.getUuid());
+        for (ServerPlayer player : value.getPlayerList().getPlayers()) {
+            PlayerState state = PLAYER_STATES.get(player.getUUID());
             if (state == null) {
                 state = new PlayerState(player, tick);
-                PLAYER_STATES.put(player.getUuid(), state);
+                PLAYER_STATES.put(player.getUUID(), state);
             }
             process(player, state, tick);
             processFlight(player, state);
@@ -82,15 +82,15 @@ final class RuntimeMetricTracker {
         if (tick % 20L == 0L) flush(value);
     }
 
-    private static void processFlight(ServerPlayerEntity player, PlayerState state) {
-        boolean flying = player.getPose() == EntityPose.GLIDING;
+    private static void processFlight(ServerPlayer player, PlayerState state) {
+        boolean flying = player.getPose() == Pose.FALL_FLYING;
         if (!flying && !state.fallFlying) return;
-        Object world = PlayerCompat.world(player);
+        Object world = player.level();
         if (state.fallFlying) {
             long centimeters = FlightDistanceMath.deltaCentimeters(true, flying,
                     state.flightWorld == world,
                     player.getX() - state.flightX, player.getY() - state.flightY, player.getZ() - state.flightZ);
-            if (centimeters > 0) addPending(PENDING_ELYTRA, player.getUuid(), centimeters);
+            if (centimeters > 0) addPending(PENDING_ELYTRA, player.getUUID(), centimeters);
         }
         if (flying) {
             state.flightX = player.getX();
@@ -104,13 +104,13 @@ final class RuntimeMetricTracker {
         }
     }
 
-    private static void process(ServerPlayerEntity player, PlayerState state, long now) {
+    private static void process(ServerPlayer player, PlayerState state, long now) {
         double x = player.getX();
         double y = player.getY();
         double z = player.getZ();
         boolean moved = x != state.x || y != state.y || z != state.z;
         if (moved) {
-            if (state.afk) addPending(PENDING_AFK, player.getUuid(), Math.max(0L, now - state.countedTick));
+            if (state.afk) addPending(PENDING_AFK, player.getUUID(), Math.max(0L, now - state.countedTick));
             state.afk = false;
             state.lastMovementTick = now;
             state.countedTick = now;
@@ -125,28 +125,28 @@ final class RuntimeMetricTracker {
                 // Count the complete three-minute threshold, not only time after it.
                 state.countedTick = state.lastMovementTick;
             }
-            addPending(PENDING_AFK, player.getUuid(), Math.max(0L, now - state.countedTick));
+            addPending(PENDING_AFK, player.getUUID(), Math.max(0L, now - state.countedTick));
             state.countedTick = now;
         }
     }
 
     private static void scanBedrock(MinecraftServer value) {
         Map<BlockPos, UUID> seenThisPass = new HashMap<>();
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
-        for (ServerPlayerEntity player : value.getPlayerManager().getPlayerList()) {
-            World world = PlayerCompat.world(player);
-            BlockPos center = player.getBlockPos();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
+        for (ServerPlayer player : value.getPlayerList().getPlayers()) {
+            Level world = player.level();
+            BlockPos center = player.blockPosition();
             int cx = center.getX();
             int cy = center.getY();
             int cz = center.getZ();
             for (int dx = -5; dx <= 5; dx++) for (int dy = -5; dy <= 5; dy++) for (int dz = -5; dz <= 5; dz++) {
                 if (dx * dx + dy * dy + dz * dz > 25) continue;
                 mutable.set(cx + dx, cy + dy, cz + dz);
-                if (world.getBlockState(mutable).isOf(Blocks.BEDROCK)) {
-                    BlockPos pos = mutable.toImmutable();
+                if (world.getBlockState(mutable).is(Blocks.BEDROCK)) {
+                    BlockPos pos = mutable.immutable();
                     UUID previous = seenThisPass.get(pos);
                     if (previous == null || distanceSquared(value, previous, pos) > distanceSquared(player, pos)) {
-                        seenThisPass.put(pos, player.getUuid());
+                        seenThisPass.put(pos, player.getUUID());
                     }
                 }
             }
@@ -156,10 +156,10 @@ final class RuntimeMetricTracker {
             BEDROCK_WATCHERS.entrySet().removeIf(entry -> {
                 BlockPos pos = entry.getKey();
                 if (seenThisPass.containsKey(pos)) return false;
-                ServerPlayerEntity watcher = value.getPlayerManager().getPlayer(entry.getValue());
-                if (watcher != null && !PlayerCompat.world(watcher).getBlockState(pos).isOf(Blocks.BEDROCK)
+                ServerPlayer watcher = value.getPlayerList().getPlayer(entry.getValue());
+                if (watcher != null && !watcher.level().getBlockState(pos).is(Blocks.BEDROCK)
                         && distanceSquared(watcher, pos) <= 36.0) {
-                    addPending(PENDING_BEDROCK, watcher.getUuid(), 1L);
+                    addPending(PENDING_BEDROCK, watcher.getUUID(), 1L);
                 }
                 return true;
             });
@@ -168,11 +168,11 @@ final class RuntimeMetricTracker {
     }
 
     private static double distanceSquared(MinecraftServer value, UUID uuid, BlockPos pos) {
-        ServerPlayerEntity player = value.getPlayerManager().getPlayer(uuid);
+        ServerPlayer player = value.getPlayerList().getPlayer(uuid);
         return player == null ? Double.MAX_VALUE : distanceSquared(player, pos);
     }
 
-    private static double distanceSquared(ServerPlayerEntity player, BlockPos pos) {
+    private static double distanceSquared(ServerPlayer player, BlockPos pos) {
         double dx = player.getX() - (pos.getX() + 0.5);
         double dy = player.getY() - (pos.getY() + 0.5);
         double dz = player.getZ() - (pos.getZ() + 0.5);
@@ -220,17 +220,17 @@ final class RuntimeMetricTracker {
         Object flightWorld;
         boolean fallFlying;
 
-        PlayerState(ServerPlayerEntity player, long now) {
+        PlayerState(ServerPlayer player, long now) {
             this.x = player.getX();
             this.y = player.getY();
             this.z = player.getZ();
             this.lastMovementTick = now;
             this.countedTick = now;
-            if (player.getPose() == EntityPose.GLIDING) {
+            if (player.getPose() == Pose.FALL_FLYING) {
                 this.flightX = this.x;
                 this.flightY = this.y;
                 this.flightZ = this.z;
-                this.flightWorld = PlayerCompat.world(player);
+                this.flightWorld = player.level();
                 this.fallFlying = true;
             }
         }

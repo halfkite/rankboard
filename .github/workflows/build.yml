@@ -1,4 +1,4 @@
-name: Build unified RankBoard JAR
+name: Build RankBoard multi-version JARs
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and verify one Fabric + NeoForge JAR
+    name: Verify zero-reflection & build 12 JARs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,31 +36,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Check cross-version feature parity
-        run: python scripts/check-feature-parity.py
-
-      - name: Build one direct JAR from source
-        shell: pwsh
-        run: |
-          $env:JAVA_HOME = $env:JAVA_HOME_25_X64
-          ./scripts/build-unified.ps1 -Java21Home $env:JAVA_HOME_21_X64
-
-      - name: Verify artifact name and runtime selection
-        shell: pwsh
-        run: |
-          $artifacts = @(Get-ChildItem unified/build/libs -Filter 'rankboard-*.jar' -File)
-          if ($artifacts.Count -ne 1) { throw "Expected exactly one JAR, found $($artifacts.Count)." }
-          if ($artifacts[0].Name -match '\+fabric-neoforge') { throw 'The artifact name must not contain the loader suffix.' }
-          $versionLine = Get-Content gradle.properties | Where-Object { $_ -match '^mod_version=' } | Select-Object -First 1
-          $expected = ($versionLine -split '=', 2)[1].Trim()
-          if ($artifacts[0].Name -ne "rankboard-$expected+mc1.21-26.3.jar") { throw "Unexpected filename: $($artifacts[0].Name)" }
-          python scripts/check-unified-layout.py $artifacts[0].FullName
-          if ($LASTEXITCODE -ne 0) { throw 'Unified layout check failed.' }
-          $output = Join-Path $env:RUNNER_TEMP 'rankboard-runtime-selection-tests'
-          New-Item -ItemType Directory -Path $output | Out-Null
-          javac --release 21 -cp $artifacts[0].FullName -d $output tests/java/cn/bamgdam/rankboardtest/UnifiedRuntimeSelectionTest.java
-          $classpath = "$($artifacts[0].FullName)$([IO.Path]::PathSeparator)$output"
-          java -cp $classpath cn.bamgdam.rankboardtest.UnifiedRuntimeSelectionTest
+      - name: Check zero reflection in production sources
+        run: python scripts/check-zero-reflection.py
 
       - name: Run flight-distance math regression
         shell: bash
@@ -72,20 +49,43 @@ jobs:
             tests/java/cn/bamgdam/rankboard/FlightDistanceMathTest.java
           java -cp "$output" cn.bamgdam.rankboard.FlightDistanceMathTest
 
-      - name: Run permission API regression
+      - name: Build all 12 Fabric & NeoForge JARs
         shell: bash
         run: |
-          output="$RUNNER_TEMP/rankboard-permission-tests"
-          mkdir -p "$output"
-          javac --release 21 -d "$output" \
-            src/mojmap/java/cn/bamgdam/rankboard/CommandPermissionSupport.java \
-            tests/java/cn/bamgdam/rankboardtest/fixture/PermissionSourceFixture.java \
-            tests/java/cn/bamgdam/rankboard/CommandPermissionSupportTest.java
-          java -cp "$output" cn.bamgdam.rankboard.CommandPermissionSupportTest
+          ./gradlew buildAllVersions --no-daemon --console=plain \
+            "-Dorg.gradle.java.installations.paths=$JAVA_HOME_21_X64,$JAVA_HOME_25_X64"
+
+      - name: Verify all 12 JARs and reject embedded JARs
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, pathlib, zipfile
+
+          settings = json.loads(pathlib.Path("settings.json").read_text(encoding="utf-8"))
+          expected_nodes = settings["publishVersions"]
+          jars = sorted(pathlib.Path("build/libs/release").glob("rankboard-*.jar"))
+          assert len(jars) == len(expected_nodes), f"Expected {len(expected_nodes)} JARs, found {len(jars)}: {[j.name for j in jars]}"
+          for jar in jars:
+              is_fabric = "+fabric+" in jar.name
+              is_26 = "+mc26." in jar.name
+              with zipfile.ZipFile(jar) as zf:
+                  names = zf.namelist()
+                  nested = [n for n in names if n.startswith("META-INF/jars/")]
+                  assert not nested, f"{jar.name} contains embedded JARs: {nested}"
+                  assert "rankboard.mixins.json" in names, f"{jar.name} missing rankboard.mixins.json"
+                  assert "rankboard-web/index.html" in names, f"{jar.name} missing web assets"
+                  if is_fabric:
+                      assert "fabric.mod.json" in names, f"{jar.name} missing fabric.mod.json"
+                      if not is_26:
+                          assert any(n.endswith("refmap.json") for n in names), f"{jar.name} missing refmap"
+                  else:
+                      assert "META-INF/neoforge.mods.toml" in names, f"{jar.name} missing neoforge.mods.toml"
+              print(f"VERIFIED {jar.name}")
+          PY
 
       - uses: actions/upload-artifact@v4
         with:
           name: rankboard-${{ github.sha }}
-          path: unified/build/libs/*.jar
+          path: build/libs/release/*.jar
           if-no-files-found: error
           retention-days: 14

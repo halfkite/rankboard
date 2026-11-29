@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 pluginManagement {
     resolutionStrategy {
         eachPlugin {
@@ -9,7 +11,16 @@ pluginManagement {
     repositories {
         maven { url = 'https://maven.fabricmc.net/' }
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 
 rootProject.name = 'rankboard'
+
+def settings = new JsonSlurper().parseText(file('settings.json').text)
+for (String version : settings.versions) {
+    include(":${version}")
+    def versionProject = project(":${version}")
+    versionProject.projectDir = file("versions/${version}")
+    versionProject.buildFileName = '../../common.gradle'
+}

@@ -4,7 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -434,8 +434,8 @@ final class RankBoardLanguage {
     static TreeSet<String> codes() { return new TreeSet<>(PACKS.keySet()); }
     static boolean exists(String code) { return PACKS.containsKey(code); }
 
-    static String text(ServerPlayerEntity player, String key, Object... arguments) {
-        String code = LeaderboardState.get(PlayerCompat.server(player)).language(player.getUuid());
+    static String text(ServerPlayer player, String key, Object... arguments) {
+        String code = LeaderboardState.get(PlayerCompat.server(player)).language(player.getUUID());
         Map<String, String> pack = PACKS.getOrDefault(code, PACKS.get("zh_cn"));
         String value = pack == null ? ZH_CN.getOrDefault(key, key) : pack.getOrDefault(key, ZH_CN.getOrDefault(key, key));
         for (int index = 0; index < arguments.length; index++) {
@@ -451,8 +451,8 @@ final class RankBoardLanguage {
         }
         return value;
     }
-    static String help(ServerPlayerEntity player, String fallback) {
-        String code = LeaderboardState.get(PlayerCompat.server(player)).language(player.getUuid());
+    static String help(ServerPlayer player, String fallback) {
+        String code = LeaderboardState.get(PlayerCompat.server(player)).language(player.getUUID());
         Map<String, String> pack = PACKS.getOrDefault(code, PACKS.get("zh_cn"));
         return pack == null ? fallback : pack.getOrDefault(helpKey(fallback), fallback);
     }

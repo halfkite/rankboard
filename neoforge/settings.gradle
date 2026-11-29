@@ -1,5 +1,0 @@
-pluginManagement {
-    repositories { gradlePluginPortal() }
-}
-
-rootProject.name = 'rankboard-neoforge'

@@ -1,7 +1,7 @@
 package cn.bamgdam.rankboard;
 
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -26,10 +26,10 @@ final class LeaderboardReadScope implements AutoCloseable {
         return new LeaderboardReadScope(server);
     }
 
-    static long read(ServerPlayerEntity player, RankBoardMod.Metric metric) {
+    static long read(ServerPlayer player, RankBoardMod.Metric metric) {
         Context context = CURRENT.get();
         if (context == null || context.server != PlayerCompat.server(player)) return metric.read(player);
-        return context.values().computeIfAbsent(player.getUuid(), ignored -> new EnumMap<>(RankBoardMod.Metric.class))
+        return context.values().computeIfAbsent(player.getUUID(), ignored -> new EnumMap<>(RankBoardMod.Metric.class))
                 .computeIfAbsent(metric, ignored -> metric.read(player));
     }
 

@@ -1,12 +1,12 @@
 package cn.bamgdam.rankboard;
 
-import net.minecraft.util.Formatting;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.text.Text;
-import net.minecraft.text.Style;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -35,22 +35,22 @@ final class CacheComparisonService {
 
     private CacheComparisonService() { }
 
-    static int compare(ServerCommandSource source, String requestedPlayer) {
+    static int compare(CommandSourceStack source, String requestedPlayer) {
         MinecraftServer server = source.getServer();
         if (!StatReader.isReady() || StatReader.isChecking()) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.cache_busy")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.cache_busy")));
             return 0;
         }
         if (!ACTIVE.add(server)) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.already_running")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.already_running")));
             return 0;
         }
 
         COMPARISONS.remove(server);
         Map<UUID, StatSnapshot> baselineCache = StatReader.cacheSnapshot();
         Map<UUID, StatSnapshot> current = new HashMap<>(baselineCache);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            current.put(player.getUuid(), StatReader.fromPlayer(player));
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            current.put(player.getUUID(), StatReader.fromPlayer(player));
         }
         LeaderboardState state = LeaderboardState.get(server);
         Map<UUID, StatSnapshot> currentView = new HashMap<>();
@@ -58,15 +58,15 @@ final class CacheComparisonService {
 
         Run run = new Run(server, source, UUID.randomUUID().toString(), requestedPlayer,
                 baselineCache, Map.copyOf(currentView));
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source,
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source,
                 requestedPlayer == null ? "cache_compare.started_all" : "cache_compare.started_player", requestedPlayer == null ? "" : requestedPlayer))
-                .formatted(Formatting.GRAY), false);
+                .withStyle(ChatFormatting.GRAY), false);
         try {
             StatReader.submitComparison(() -> scan(run));
             return 1;
         } catch (RejectedExecutionException exception) {
             ACTIVE.remove(server);
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.queue_failed")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.queue_failed")));
             return 0;
         }
     }
@@ -79,7 +79,7 @@ final class CacheComparisonService {
             RankBoardMod.LOGGER.error("Could not compare RankBoard history statistics", exception);
             run.server.execute(() -> {
                 ACTIVE.remove(run.server);
-                run.source.sendError(Text.literal(RankBoardMod.localized(run.source,
+                run.source.sendFailure(Component.literal(RankBoardMod.localized(run.source,
                         "cache_compare.scan_failed")));
             });
         }
@@ -98,7 +98,7 @@ final class CacheComparisonService {
             if (requestedUuid == null) return ScanResult.notFound();
         }
 
-        Path directory = server.getSavePath(WorldSavePath.STATS);
+        Path directory = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
         List<Path> files = new ArrayList<>();
         int failures = 0;
         Set<UUID> failedPlayers = new HashSet<>();
@@ -154,7 +154,7 @@ final class CacheComparisonService {
         MinecraftServer server = run.server;
         if (!ACTIVE.remove(server)) return;
         if (scan.targetNotFound) {
-            run.source.sendError(Text.literal(RankBoardMod.localized(run.source, "cache_compare.player_not_found",
+            run.source.sendFailure(Component.literal(RankBoardMod.localized(run.source, "cache_compare.player_not_found",
                     run.requestedPlayer)));
             return;
         }
@@ -163,13 +163,13 @@ final class CacheComparisonService {
         Map<UUID, StatFileVersion> versions = new HashMap<>(scan.versions);
         Set<UUID> failedPlayers = new HashSet<>(scan.failedPlayers);
         int failures = scan.failures;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            UUID uuid = player.getUuid();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID uuid = player.getUUID();
             if (scan.requestedUuid != null && !scan.requestedUuid.equals(uuid)) continue;
             if (failedPlayers.remove(uuid)) failures--;
             latest.put(uuid, StatReader.fromPlayer(player));
             versions.putIfAbsent(uuid, StatReader.statFileVersion(
-                    server.getSavePath(WorldSavePath.STATS).resolve(uuid + ".json")));
+                    server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuid + ".json")));
         }
 
         Map<UUID, StatSnapshot> latestView = new HashMap<>();
@@ -198,31 +198,31 @@ final class CacheComparisonService {
         showSummary(run.source, comparison);
     }
 
-    private static void showSummary(ServerCommandSource source, Comparison comparison) {
+    private static void showSummary(CommandSourceStack source, Comparison comparison) {
         if (comparison.targetNotFound) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.player_not_found",
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.player_not_found",
                     comparison.requestedPlayer)));
             return;
         }
         int changed = changedPlayers(comparison).size();
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.summary",
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.summary",
                         comparison.latest.size(), changed, comparison.missing.size(), comparison.failures))
-                .formatted(Formatting.AQUA), false);
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.scope"))
-                .formatted(Formatting.GRAY), false);
-        source.sendFeedback(() -> Text.literal(" ")
-                .append(action(source, "cache_compare.view_differences", Formatting.YELLOW,
+                .withStyle(ChatFormatting.AQUA), false);
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.scope"))
+                .withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal(" ")
+                .append(action(source, "cache_compare.view_differences", ChatFormatting.YELLOW,
                         command(comparison.id, "list", "1"), "cache_compare.view_differences_hint"))
-                .append(Text.literal("  "))
-                .append(action(source, "cache_compare.use_latest", Formatting.GREEN,
+                .append(Component.literal("  "))
+                .append(action(source, "cache_compare.use_latest", ChatFormatting.GREEN,
                         command(comparison.id, "apply-all"), "cache_compare.use_latest_hint")), false);
         if (comparison.failures > 0 || comparison.missing.size() > 0) {
-            source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.incomplete"))
-                    .formatted(Formatting.RED), false);
+            source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.incomplete"))
+                    .withStyle(ChatFormatting.RED), false);
         }
     }
 
-    static int list(ServerCommandSource source, String id, int page) {
+    static int list(CommandSourceStack source, String id, int page) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         List<UUID> players = new ArrayList<>(changedPlayers(comparison));
@@ -235,11 +235,11 @@ final class CacheComparisonService {
                 .forEach(players::add);
         int pageCount = Math.max(1, (players.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int safePage = Math.max(1, Math.min(page, pageCount));
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.list_title",
-                players.size(), safePage, pageCount)).formatted(Formatting.AQUA), false);
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.list_title",
+                players.size(), safePage, pageCount)).withStyle(ChatFormatting.AQUA), false);
         if (players.isEmpty()) {
-            source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.no_differences"))
-                    .formatted(Formatting.GRAY), false);
+            source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.no_differences"))
+                    .withStyle(ChatFormatting.GRAY), false);
         } else {
             int start = (safePage - 1) * PAGE_SIZE;
             for (UUID uuid : players.subList(start, Math.min(start + PAGE_SIZE, players.size()))) {
@@ -252,51 +252,51 @@ final class CacheComparisonService {
                 String hover = failed ? RankBoardMod.localized(source, "cache_compare.read_error_hint")
                         : missing ? RankBoardMod.localized(source, "cache_compare.source_missing_hint")
                         : RankBoardMod.localized(source, "cache_compare.open_player_hint");
-                source.sendFeedback(() -> Text.literal("• ").append(interactive(label,
-                        failed || missing ? Formatting.RED : Formatting.YELLOW,
+                source.sendSuccess(() -> Component.literal("• ").append(interactive(label,
+                        failed || missing ? ChatFormatting.RED : ChatFormatting.YELLOW,
                         command(comparison.id, "player", uuid.toString()), hover)), false);
             }
         }
         if (safePage > 1 || safePage < pageCount) {
-            var navigation = Text.literal(" ");
+            var navigation = Component.literal(" ");
             if (safePage > 1) navigation = navigation.append(action(source, "cache_compare.previous_page",
-                    Formatting.AQUA, command(comparison.id, "list", Integer.toString(safePage - 1)),
+                    ChatFormatting.AQUA, command(comparison.id, "list", Integer.toString(safePage - 1)),
                     "cache_compare.page_hint"));
-            if (safePage < pageCount) navigation = navigation.append(Text.literal("  "))
-                    .append(action(source, "cache_compare.next_page", Formatting.AQUA,
+            if (safePage < pageCount) navigation = navigation.append(Component.literal("  "))
+                    .append(action(source, "cache_compare.next_page", ChatFormatting.AQUA,
                             command(comparison.id, "list", Integer.toString(safePage + 1)), "cache_compare.page_hint"));
-            Text navigationMessage = navigation;
-            source.sendFeedback(() -> navigationMessage, false);
+            Component navigationMessage = navigation;
+            source.sendSuccess(() -> navigationMessage, false);
         }
         return 1;
     }
 
-    static int player(ServerCommandSource source, String id, String uuidText) {
+    static int player(CommandSourceStack source, String id, String uuidText) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         UUID uuid;
         try { uuid = UUID.fromString(uuidText); }
         catch (IllegalArgumentException exception) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.invalid_player")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.invalid_player")));
             return 0;
         }
         String playerName = name(comparison, uuid);
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.player_title", playerName))
-                .formatted(Formatting.AQUA), false);
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.player_title", playerName))
+                .withStyle(ChatFormatting.AQUA), false);
         if (comparison.missing.contains(uuid) || comparison.failedPlayers.contains(uuid)) {
-            source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data"))
-                    .formatted(Formatting.RED), false);
+            source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data"))
+                    .withStyle(ChatFormatting.RED), false);
             return 1;
         }
         StatSnapshot old = comparison.currentView.get(uuid);
         StatSnapshot fresh = comparison.latestView.get(uuid);
         if (fresh == null) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data")));
             return 0;
         }
         if (old == null) {
-            source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.no_current_data"))
-                    .formatted(Formatting.GRAY), false);
+            source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.no_current_data"))
+                    .withStyle(ChatFormatting.GRAY), false);
         }
         int differences = 0;
         for (RankBoardMod.Metric metric : RankBoardMod.Metric.values()) {
@@ -307,76 +307,76 @@ final class CacheComparisonService {
             differences++;
             String line = RankBoardMod.localizedMetric(source, metric) + "："
                     + format(metric, current) + " → " + format(metric, latest);
-            source.sendFeedback(() -> Text.literal("  " + line).formatted(Formatting.GRAY), false);
+            source.sendSuccess(() -> Component.literal("  " + line).withStyle(ChatFormatting.GRAY), false);
         }
         if (differences == 0) {
-            source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.player_matches"))
-                    .formatted(Formatting.GRAY), false);
+            source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.player_matches"))
+                    .withStyle(ChatFormatting.GRAY), false);
         }
-        source.sendFeedback(() -> Text.literal(" ").append(action(source, "cache_compare.sync_player",
-                Formatting.GREEN, command(comparison.id, "apply-player", uuid.toString()),
+        source.sendSuccess(() -> Component.literal(" ").append(action(source, "cache_compare.sync_player",
+                ChatFormatting.GREEN, command(comparison.id, "apply-player", uuid.toString()),
                 "cache_compare.sync_player_hint")), false);
         return 1;
     }
 
-    static int prepareApplyAll(ServerCommandSource source, String id) {
+    static int prepareApplyAll(CommandSourceStack source, String id) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         if (comparison.failures > 0 || !comparison.missing.isEmpty()) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.incomplete")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.incomplete")));
             return 0;
         }
         if (comparison.latest.isEmpty()) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.nothing_to_apply")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.nothing_to_apply")));
             return 0;
         }
         Comparison confirmed = comparison.withAllConfirmation(System.currentTimeMillis() + 30_000L);
         COMPARISONS.put(source.getServer(), confirmed);
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.confirm_all_prompt",
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.confirm_all_prompt",
                         confirmed.latest.size()))
-                .formatted(Formatting.YELLOW)
-                .append(Text.literal(" "))
-                .append(action(source, "cache_compare.confirm", Formatting.GREEN,
+                .withStyle(ChatFormatting.YELLOW)
+                .append(Component.literal(" "))
+                .append(action(source, "cache_compare.confirm", ChatFormatting.GREEN,
                         command(confirmed.id, "confirm-all"), "cache_compare.confirm_hint"))
-                .append(Text.literal("  "))
-                .append(action(source, "cache_compare.cancel", Formatting.GRAY,
+                .append(Component.literal("  "))
+                .append(action(source, "cache_compare.cancel", ChatFormatting.GRAY,
                         command(confirmed.id, "cancel"), "cache_compare.cancel_hint")), false);
         return 1;
     }
 
-    static int prepareApplyPlayer(ServerCommandSource source, String id, String uuidText) {
+    static int prepareApplyPlayer(CommandSourceStack source, String id, String uuidText) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         UUID uuid = parseUuid(source, uuidText);
         if (uuid == null) return 0;
         if (comparison.failedPlayers.contains(uuid) || comparison.missing.contains(uuid)
                 || !comparison.latest.containsKey(uuid)) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data")));
             return 0;
         }
         Comparison confirmed = comparison.withPlayerConfirmation(uuid, System.currentTimeMillis() + 30_000L);
         COMPARISONS.put(source.getServer(), confirmed);
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.confirm_player_prompt",
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.confirm_player_prompt",
                         name(confirmed, uuid)))
-                .formatted(Formatting.YELLOW)
-                .append(Text.literal(" "))
-                .append(action(source, "cache_compare.confirm", Formatting.GREEN,
+                .withStyle(ChatFormatting.YELLOW)
+                .append(Component.literal(" "))
+                .append(action(source, "cache_compare.confirm", ChatFormatting.GREEN,
                         command(confirmed.id, "confirm-player", uuid.toString()), "cache_compare.confirm_hint"))
-                .append(Text.literal("  "))
-                .append(action(source, "cache_compare.cancel", Formatting.GRAY,
+                .append(Component.literal("  "))
+                .append(action(source, "cache_compare.cancel", ChatFormatting.GRAY,
                         command(confirmed.id, "cancel"), "cache_compare.cancel_hint")), false);
         return 1;
     }
 
-    static int confirmAll(ServerCommandSource source, String id) {
+    static int confirmAll(CommandSourceStack source, String id) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         if (comparison.allConfirmUntil < System.currentTimeMillis()) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.confirm_required")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.confirm_required")));
             return 0;
         }
         if (comparison.failures > 0 || !comparison.missing.isEmpty()) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.incomplete")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.incomplete")));
             return 0;
         }
         boolean applied = StatReader.applyComparison(source.getServer(), comparison.baselineCache,
@@ -384,23 +384,23 @@ final class CacheComparisonService {
         if (!applied) return stale(source, comparison);
         COMPARISONS.remove(source.getServer(), comparison);
         BoardService.refreshAll(source.getServer());
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.applied_all",
-                comparison.latest.size())).formatted(Formatting.GREEN), true);
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.applied_all",
+                comparison.latest.size())).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
-    static int confirmPlayer(ServerCommandSource source, String id, String uuidText) {
+    static int confirmPlayer(CommandSourceStack source, String id, String uuidText) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         UUID uuid = parseUuid(source, uuidText);
         if (uuid == null) return 0;
         if (comparison.playerConfirmUntil.getOrDefault(uuid, 0L) < System.currentTimeMillis()) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.confirm_required")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.confirm_required")));
             return 0;
         }
         StatSnapshot latest = comparison.latest.get(uuid);
         if (latest == null || comparison.failedPlayers.contains(uuid)) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.no_fresh_data")));
             return 0;
         }
         Map<UUID, StatSnapshot> one = Map.of(uuid, latest);
@@ -409,17 +409,17 @@ final class CacheComparisonService {
         if (!applied) return stale(source, comparison);
         COMPARISONS.remove(source.getServer(), comparison);
         BoardService.refreshAll(source.getServer());
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.applied_player",
-                name(comparison, uuid))).formatted(Formatting.GREEN), true);
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.applied_player",
+                name(comparison, uuid))).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
-    static int cancel(ServerCommandSource source, String id) {
+    static int cancel(CommandSourceStack source, String id) {
         Comparison comparison = get(source, id);
         if (comparison == null) return 0;
         COMPARISONS.remove(source.getServer(), comparison);
-        source.sendFeedback(() -> Text.literal(RankBoardMod.localized(source, "cache_compare.cancelled"))
-                .formatted(Formatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal(RankBoardMod.localized(source, "cache_compare.cancelled"))
+                .withStyle(ChatFormatting.GRAY), false);
         return 1;
     }
 
@@ -428,30 +428,30 @@ final class CacheComparisonService {
         COMPARISONS.remove(server);
     }
 
-    private static int stale(ServerCommandSource source, Comparison comparison) {
+    private static int stale(CommandSourceStack source, Comparison comparison) {
         COMPARISONS.remove(source.getServer(), comparison);
-        source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.stale")));
+        source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.stale")));
         return 0;
     }
 
-    private static Comparison get(ServerCommandSource source, String id) {
+    private static Comparison get(CommandSourceStack source, String id) {
         Comparison comparison = COMPARISONS.get(source.getServer());
         if (comparison == null || !comparison.id.equals(id)) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.expired")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.expired")));
             return null;
         }
         if (System.currentTimeMillis() - comparison.createdAt > SESSION_TTL_MILLIS) {
             COMPARISONS.remove(source.getServer(), comparison);
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.expired")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.expired")));
             return null;
         }
         return comparison;
     }
 
-    private static UUID parseUuid(ServerCommandSource source, String text) {
+    private static UUID parseUuid(CommandSourceStack source, String text) {
         try { return UUID.fromString(text); }
         catch (IllegalArgumentException exception) {
-            source.sendError(Text.literal(RankBoardMod.localized(source, "cache_compare.invalid_player")));
+            source.sendFailure(Component.literal(RankBoardMod.localized(source, "cache_compare.invalid_player")));
             return null;
         }
     }
@@ -495,16 +495,16 @@ final class CacheComparisonService {
         return NumberFormat.getIntegerInstance(Locale.ROOT).format(value);
     }
 
-    private static Text action(ServerCommandSource source, String key, Formatting color,
+    private static Component action(CommandSourceStack source, String key, ChatFormatting color,
                                     String command, String hintKey) {
-        return Text.literal("[" + RankBoardMod.localized(source, key) + "]")
+        return Component.literal("[" + RankBoardMod.localized(source, key) + "]")
                 .setStyle(TextCompat.interactive(Style.EMPTY.withColor(color), command,
-                        Text.literal(RankBoardMod.localized(source, hintKey))));
+                        Component.literal(RankBoardMod.localized(source, hintKey))));
     }
 
-    private static Text interactive(String label, Formatting color, String command, String hover) {
-        return Text.literal(label).setStyle(TextCompat.interactive(Style.EMPTY.withColor(color), command,
-                Text.literal(hover)));
+    private static Component interactive(String label, ChatFormatting color, String command, String hover) {
+        return Component.literal(label).setStyle(TextCompat.interactive(Style.EMPTY.withColor(color), command,
+                Component.literal(hover)));
     }
 
     private static String command(String id, String action, String... arguments) {
@@ -513,7 +513,7 @@ final class CacheComparisonService {
         return result.toString();
     }
 
-    private record Run(MinecraftServer server, ServerCommandSource source, String id, String requestedPlayer,
+    private record Run(MinecraftServer server, CommandSourceStack source, String id, String requestedPlayer,
                        Map<UUID, StatSnapshot> baselineCache, Map<UUID, StatSnapshot> currentView) { }
 
     private record ScanResult(UUID requestedUuid, Map<UUID, StatSnapshot> latest,

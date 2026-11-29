@@ -1,14 +1,14 @@
 package cn.bamgdam.rankboard;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtString;
-import net.minecraft.registry.RegistryWrapper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.world.PersistentState;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.saveddata.SavedData;
 
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** Stores raw-stat baselines, allowing period ranks without modifying vanilla statistics. */
-public final class LeaderboardState extends PersistentState {
+public final class LeaderboardState extends SavedData {
     private static final String LEGACY_STATE_ID = "rankboard_leaderboard";
     private static final String STATE_ID = "rankboard/" + LEGACY_STATE_ID;
     private static final String HISTORY_SCHEMA = "4";
@@ -87,7 +87,7 @@ public final class LeaderboardState extends PersistentState {
 
     private static synchronized void prepareStorage(MinecraftServer server) {
         if (STORAGE_PREPARED.contains(server)) return;
-        Path dataDirectory = server.getSavePath(WorldSavePath.ROOT).resolve("data");
+        Path dataDirectory = server.getWorldPath(LevelResource.ROOT).resolve("data");
         Path rankBoardDirectory = dataDirectory.resolve("rankboard");
         Path legacy = dataDirectory.resolve(LEGACY_STATE_ID + ".dat");
         Path target = rankBoardDirectory.resolve(LEGACY_STATE_ID + ".dat");
@@ -112,7 +112,7 @@ public final class LeaderboardState extends PersistentState {
                     legacy, target, exception);
         }
     }
-    static LeaderboardState fromNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
+    static LeaderboardState fromNbt(CompoundTag nbt, HolderLookup.Provider lookup) {
         LeaderboardState state = new LeaderboardState();
         String historySchema = NbtCompat.getString(nbt, "historySchema");
         boolean legacyHistory = historySchema.isEmpty();
@@ -122,36 +122,36 @@ public final class LeaderboardState extends PersistentState {
         if (nbt.contains("botFilterEnabled")) state.botFilterEnabled = NbtCompat.getBoolean(nbt, "botFilterEnabled");
         if (nbt.contains("customPlayerFilterEnabled")) state.customPlayerFilterEnabled = NbtCompat.getBoolean(nbt, "customPlayerFilterEnabled");
         if (nbt.contains("onlineOnly")) state.onlineOnly = NbtCompat.getBoolean(nbt, "onlineOnly");
-        for (NbtElement element : NbtCompat.getList(nbt, "disabledDisplayMetrics", NbtElement.STRING_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "disabledDisplayMetrics", Tag.TAG_STRING)) {
             try { state.disabledDisplayMetrics.add(RankBoardMod.Metric.valueOf(NbtCompat.asString(element))); }
             catch (IllegalArgumentException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "nameColorDisabledPlayers", NbtElement.STRING_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "nameColorDisabledPlayers", Tag.TAG_STRING)) {
             try { state.nameColorDisabledPlayers.add(UUID.fromString(NbtCompat.asString(element))); }
             catch (IllegalArgumentException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "lookMenuDisabledPlayers", NbtElement.STRING_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "lookMenuDisabledPlayers", Tag.TAG_STRING)) {
             try { state.lookMenuDisabledPlayers.add(UUID.fromString(NbtCompat.asString(element))); }
             catch (IllegalArgumentException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "joinMenuDisabledPlayers", NbtElement.STRING_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "joinMenuDisabledPlayers", Tag.TAG_STRING)) {
             try { state.joinMenuDisabledPlayers.add(UUID.fromString(NbtCompat.asString(element))); }
             catch (IllegalArgumentException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "playerLanguages", NbtElement.COMPOUND_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "playerLanguages", Tag.TAG_COMPOUND)) {
             try {
-                NbtCompound entry = (NbtCompound) element;
+                CompoundTag entry = (CompoundTag) element;
                 String language = NbtCompat.getString(entry, "language");
                 if (language.matches("[a-z0-9_-]{2,32}")) {
                     state.playerLanguages.put(NbtCompat.getUuid(entry, "uuid"), language);
                 }
             } catch (RuntimeException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "customMetricValues", NbtElement.COMPOUND_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "customMetricValues", Tag.TAG_COMPOUND)) {
             try {
-                NbtCompound entry = (NbtCompound) element;
+                CompoundTag entry = (CompoundTag) element;
                 UUID uuid = NbtCompat.getUuid(entry, "uuid");
-                NbtCompound values = NbtCompat.getCompound(entry, "values");
+                CompoundTag values = NbtCompat.getCompound(entry, "values");
                 EnumMap<RankBoardMod.Metric, Long> custom = new EnumMap<>(RankBoardMod.Metric.class);
                 for (RankBoardMod.Metric metric : RankBoardMod.Metric.values()) {
                     if (metric.isCustomMetric() && values.contains(metric.command)) {
@@ -161,11 +161,11 @@ public final class LeaderboardState extends PersistentState {
                 if (!custom.isEmpty()) state.customMetricValues.put(uuid, custom);
             } catch (RuntimeException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "metricOverrides", NbtElement.COMPOUND_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "metricOverrides", Tag.TAG_COMPOUND)) {
             try {
-                NbtCompound entry = (NbtCompound) element;
+                CompoundTag entry = (CompoundTag) element;
                 UUID uuid = NbtCompat.getUuid(entry, "uuid");
-                NbtCompound values = NbtCompat.getCompound(entry, "values");
+                CompoundTag values = NbtCompat.getCompound(entry, "values");
                 EnumMap<RankBoardMod.Metric, Long> overrides = new EnumMap<>(RankBoardMod.Metric.class);
                 for (RankBoardMod.Metric metric : RankBoardMod.Metric.values()) {
                     if (values.contains(metric.command)) overrides.put(metric, Math.max(0L, NbtCompat.getLong(values, metric.command)));
@@ -173,23 +173,23 @@ public final class LeaderboardState extends PersistentState {
                 if (!overrides.isEmpty()) state.metricOverrides.put(uuid, overrides);
             } catch (RuntimeException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "periods", NbtElement.COMPOUND_TYPE)) {
-            PeriodData data = PeriodData.fromNbt((NbtCompound) element, legacyHistory);
+        for (Tag element : NbtCompat.getList(nbt, "periods", Tag.TAG_COMPOUND)) {
+            PeriodData data = PeriodData.fromNbt((CompoundTag) element, legacyHistory);
             state.periods.put(data.period, data);
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "dailySnapshots", NbtElement.COMPOUND_TYPE)) {
-            NbtCompound snapshot = (NbtCompound) element;
+        for (Tag element : NbtCompat.getList(nbt, "dailySnapshots", Tag.TAG_COMPOUND)) {
+            CompoundTag snapshot = (CompoundTag) element;
             LocalDate date = LocalDate.parse(NbtCompat.getString(snapshot, "date"));
             state.dailySnapshots.put(date, readPlayers(snapshot));
             if (legacyHistory) state.partialSnapshotDates.add(date);
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "partialSnapshotDates", NbtElement.STRING_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "partialSnapshotDates", Tag.TAG_STRING)) {
             try { state.partialSnapshotDates.add(LocalDate.parse(NbtCompat.asString(element))); }
             catch (RuntimeException ignored) { }
         }
-        for (NbtElement element : NbtCompat.getList(nbt, "boardPreferences", NbtElement.COMPOUND_TYPE)) {
+        for (Tag element : NbtCompat.getList(nbt, "boardPreferences", Tag.TAG_COMPOUND)) {
             try {
-                NbtCompound entry = (NbtCompound) element;
+                CompoundTag entry = (CompoundTag) element;
                 UUID uuid = NbtCompat.getUuid(entry, "uuid");
                 RankBoardMod.Period period = RankBoardMod.Period.valueOf(NbtCompat.getString(entry, "period"));
                 RankBoardMod.Metric metric = RankBoardMod.Metric.valueOf(NbtCompat.getString(entry, "metric"));
@@ -200,7 +200,7 @@ public final class LeaderboardState extends PersistentState {
         }
         if (nbt.contains("globalBoardPreference")) {
             try {
-                NbtCompound entry = NbtCompat.getCompound(nbt, "globalBoardPreference");
+                CompoundTag entry = NbtCompat.getCompound(nbt, "globalBoardPreference");
                 RankBoardMod.Period period = RankBoardMod.Period.valueOf(NbtCompat.getString(entry, "period"));
                 RankBoardMod.Metric metric = RankBoardMod.Metric.valueOf(NbtCompat.getString(entry, "metric"));
                 state.globalBoardPreference = new BoardPreference(period, metric, true, false, false);
@@ -208,9 +208,14 @@ public final class LeaderboardState extends PersistentState {
         }
         return state;
     }
-    public NbtCompound writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
+    //#if MC < 12105
+    //$$ @Override
+    //$$ public CompoundTag save(CompoundTag nbt, HolderLookup.Provider lookup) {
+    //#else
+    public CompoundTag writeNbt(CompoundTag nbt, HolderLookup.Provider lookup) {
+    //#endif
         nbt.putString("historySchema", HISTORY_SCHEMA);
-        NbtList list = new NbtList();
+        ListTag list = new ListTag();
         periods.values().forEach(data -> list.add(data.toNbt()));
         nbt.put("periods", list);
         nbt.putBoolean("whitelistOnly", whitelistOnly);
@@ -218,31 +223,31 @@ public final class LeaderboardState extends PersistentState {
         nbt.putBoolean("botFilterEnabled", botFilterEnabled);
         nbt.putBoolean("customPlayerFilterEnabled", customPlayerFilterEnabled);
         nbt.putBoolean("onlineOnly", onlineOnly);
-        NbtList disabledMetrics = new NbtList();
-        disabledDisplayMetrics.forEach(metric -> disabledMetrics.add(NbtString.of(metric.name())));
+        ListTag disabledMetrics = new ListTag();
+        disabledDisplayMetrics.forEach(metric -> disabledMetrics.add(StringTag.valueOf(metric.name())));
         nbt.put("disabledDisplayMetrics", disabledMetrics);
-        NbtList disabledColors = new NbtList();
-        nameColorDisabledPlayers.forEach(uuid -> disabledColors.add(NbtString.of(uuid.toString())));
+        ListTag disabledColors = new ListTag();
+        nameColorDisabledPlayers.forEach(uuid -> disabledColors.add(StringTag.valueOf(uuid.toString())));
         nbt.put("nameColorDisabledPlayers", disabledColors);
-        NbtList disabledLookMenus = new NbtList();
-        lookMenuDisabledPlayers.forEach(uuid -> disabledLookMenus.add(NbtString.of(uuid.toString())));
+        ListTag disabledLookMenus = new ListTag();
+        lookMenuDisabledPlayers.forEach(uuid -> disabledLookMenus.add(StringTag.valueOf(uuid.toString())));
         nbt.put("lookMenuDisabledPlayers", disabledLookMenus);
-        NbtList disabledJoinMenus = new NbtList();
-        joinMenuDisabledPlayers.forEach(uuid -> disabledJoinMenus.add(NbtString.of(uuid.toString())));
+        ListTag disabledJoinMenus = new ListTag();
+        joinMenuDisabledPlayers.forEach(uuid -> disabledJoinMenus.add(StringTag.valueOf(uuid.toString())));
         nbt.put("joinMenuDisabledPlayers", disabledJoinMenus);
-        NbtList languages = new NbtList();
+        ListTag languages = new ListTag();
         playerLanguages.forEach((uuid, language) -> {
-            NbtCompound entry = new NbtCompound();
+            CompoundTag entry = new CompoundTag();
             NbtCompat.putUuid(entry, "uuid", uuid);
             entry.putString("language", language);
             languages.add(entry);
         });
         nbt.put("playerLanguages", languages);
-        NbtList customMetrics = new NbtList();
+        ListTag customMetrics = new ListTag();
         customMetricValues.forEach((uuid, values) -> {
-            NbtCompound entry = new NbtCompound();
+            CompoundTag entry = new CompoundTag();
             NbtCompat.putUuid(entry, "uuid", uuid);
-            NbtCompound valueCompound = new NbtCompound();
+            CompoundTag valueCompound = new CompoundTag();
             values.forEach((metric, value) -> {
                 if (metric.isCustomMetric()) valueCompound.putLong(metric.command, value);
             });
@@ -250,30 +255,30 @@ public final class LeaderboardState extends PersistentState {
             customMetrics.add(entry);
         });
         nbt.put("customMetricValues", customMetrics);
-        NbtList metricOverrideList = new NbtList();
+        ListTag metricOverrideList = new ListTag();
         metricOverrides.forEach((uuid, values) -> {
-            NbtCompound entry = new NbtCompound();
+            CompoundTag entry = new CompoundTag();
             NbtCompat.putUuid(entry, "uuid", uuid);
-            NbtCompound valueCompound = new NbtCompound();
+            CompoundTag valueCompound = new CompoundTag();
             values.forEach((metric, value) -> valueCompound.putLong(metric.command, value));
             entry.put("values", valueCompound);
             metricOverrideList.add(entry);
         });
         nbt.put("metricOverrides", metricOverrideList);
-        NbtList snapshots = new NbtList();
+        ListTag snapshots = new ListTag();
         dailySnapshots.forEach((date, players) -> {
-            NbtCompound snapshot = new NbtCompound();
+            CompoundTag snapshot = new CompoundTag();
             snapshot.putString("date", date.toString());
             snapshot.put("players", writePlayers(players));
             snapshots.add(snapshot);
         });
         nbt.put("dailySnapshots", snapshots);
-        NbtList partialDates = new NbtList();
-        partialSnapshotDates.forEach(date -> partialDates.add(NbtString.of(date.toString())));
+        ListTag partialDates = new ListTag();
+        partialSnapshotDates.forEach(date -> partialDates.add(StringTag.valueOf(date.toString())));
         nbt.put("partialSnapshotDates", partialDates);
-        NbtList preferences = new NbtList();
+        ListTag preferences = new ListTag();
         boardPreferences.forEach((uuid, preference) -> {
-            NbtCompound entry = new NbtCompound();
+            CompoundTag entry = new CompoundTag();
             NbtCompat.putUuid(entry, "uuid", uuid);
             entry.putString("period", preference.period().name());
             entry.putString("metric", preference.metric().name());
@@ -284,7 +289,7 @@ public final class LeaderboardState extends PersistentState {
         });
         nbt.put("boardPreferences", preferences);
         if (globalBoardPreference != null && globalBoardPreference.enabled()) {
-            NbtCompound entry = new NbtCompound();
+            CompoundTag entry = new CompoundTag();
             entry.putString("period", globalBoardPreference.period().name());
             entry.putString("metric", globalBoardPreference.metric().name());
             nbt.put("globalBoardPreference", entry);
@@ -324,18 +329,18 @@ public final class LeaderboardState extends PersistentState {
         }
         lastPeriodReadDate = now;
         lastPeriodReadRevision = revision;
-        if (changed) markDirty();
+        if (changed) setDirty();
     }
-    public void ensurePlayer(ServerPlayerEntity player) {
+    public void ensurePlayer(ServerPlayer player) {
         rollPeriods(PlayerCompat.server(player));
         if (periods.isEmpty() || periods.values().stream().allMatch(data -> {
-            Map<RankBoardMod.Metric, Long> values = data.players.get(player.getUuid());
+            Map<RankBoardMod.Metric, Long> values = data.players.get(player.getUUID());
             return values != null && values.size() == RankBoardMod.Metric.values().length;
         })) return;
         StatSnapshot snapshot = StatSnapshot.fromPlayer(player);
         boolean changed = false;
         for (PeriodData data : periods.values()) if (data.players.putIfAbsent(snapshot.uuid(), snapshot.values()) == null) changed = true;
-        if (changed) markDirty();
+        if (changed) setDirty();
     }
     public boolean needsLanguageChoice(UUID uuid) { return !playerLanguages.containsKey(uuid); }
     public String language(UUID uuid) {
@@ -343,17 +348,17 @@ public final class LeaderboardState extends PersistentState {
     }
     public void setLanguage(UUID uuid, String language) {
         if (!language.matches("[a-z0-9_-]{2,32}")) throw new IllegalArgumentException("unsupported language");
-        if (!language.equals(playerLanguages.put(uuid, language))) markDirty();
+        if (!language.equals(playerLanguages.put(uuid, language))) setDirty();
     }
     /** Applies a server-wide language choice to all known and currently online players. */
     public int setLanguageForAll(MinecraftServer server, String language) {
         Set<UUID> players = new HashSet<>(playerLanguages.keySet());
-        server.getPlayerManager().getPlayerList().forEach(player -> players.add(player.getUuid()));
+        server.getPlayerList().getPlayers().forEach(player -> players.add(player.getUUID()));
         boolean changed = false;
         for (UUID uuid : players) {
             if (!language.equals(playerLanguages.put(uuid, language))) changed = true;
         }
-        if (changed) markDirty();
+        if (changed) setDirty();
         return players.size();
     }
     public long getBaseline(RankBoardMod.Period period, UUID uuid, RankBoardMod.Metric metric) {
@@ -380,35 +385,35 @@ public final class LeaderboardState extends PersistentState {
     public void setWhitelistOnly(boolean whitelistOnly) {
         if (this.whitelistOnly != whitelistOnly) {
             this.whitelistOnly = whitelistOnly;
-            markDirty();
+            setDirty();
         }
     }
     public boolean needsWhitelistModeSetup() { return !whitelistModeConfigured; }
     public void setWhitelistModeConfigured() {
         if (!whitelistModeConfigured) {
             whitelistModeConfigured = true;
-            markDirty();
+            setDirty();
         }
     }
     public boolean isBotFilterEnabled() { return botFilterEnabled; }
     public void setBotFilterEnabled(boolean enabled) {
         if (botFilterEnabled != enabled) {
             botFilterEnabled = enabled;
-            markDirty();
+            setDirty();
         }
     }
     public boolean isCustomPlayerFilterEnabled() { return customPlayerFilterEnabled; }
     public void setCustomPlayerFilterEnabled(boolean enabled) {
         if (customPlayerFilterEnabled != enabled) {
             customPlayerFilterEnabled = enabled;
-            markDirty();
+            setDirty();
         }
     }
     public boolean isOnlineOnly() { return onlineOnly; }
     public void setOnlineOnly(boolean enabled) {
         if (onlineOnly != enabled) {
             onlineOnly = enabled;
-            markDirty();
+            setDirty();
         }
     }
     public boolean isMetricDisplayEnabled(RankBoardMod.Metric metric) {
@@ -417,7 +422,7 @@ public final class LeaderboardState extends PersistentState {
     }
     public void setMetricDisplayEnabled(RankBoardMod.Metric metric, boolean enabled) {
         boolean changed = enabled ? disabledDisplayMetrics.remove(metric) : disabledDisplayMetrics.add(metric);
-        if (changed) markDirty();
+        if (changed) setDirty();
     }
 
     public long customMetric(UUID uuid, RankBoardMod.Metric metric) {
@@ -436,28 +441,28 @@ public final class LeaderboardState extends PersistentState {
                 ? Integer.MAX_VALUE : Math.max(0L, initialValue);
         customMetricValues.computeIfAbsent(uuid, ignored -> new EnumMap<>(RankBoardMod.Metric.class))
                 .put(metric, value);
-        markDirty();
+        setDirty();
     }
 
     public void setMetricOverride(UUID uuid, RankBoardMod.Metric metric, long value) {
         if (value < 0) throw new IllegalArgumentException("Metric override cannot be negative");
         EnumMap<RankBoardMod.Metric, Long> overrides = metricOverrides.computeIfAbsent(
                 uuid, ignored -> new EnumMap<>(RankBoardMod.Metric.class));
-        if (!java.util.Objects.equals(overrides.put(metric, value), value)) markDirty();
+        if (!java.util.Objects.equals(overrides.put(metric, value), value)) setDirty();
     }
 
     public boolean clearMetricOverride(UUID uuid, RankBoardMod.Metric metric) {
         EnumMap<RankBoardMod.Metric, Long> overrides = metricOverrides.get(uuid);
         if (overrides == null || overrides.remove(metric) == null) return false;
         if (overrides.isEmpty()) metricOverrides.remove(uuid);
-        markDirty();
+        setDirty();
         return true;
     }
 
     public int clearMetricOverrides(UUID uuid) {
         EnumMap<RankBoardMod.Metric, Long> removed = metricOverrides.remove(uuid);
         if (removed == null || removed.isEmpty()) return 0;
-        markDirty();
+        setDirty();
         return removed.size();
     }
 
@@ -471,7 +476,7 @@ public final class LeaderboardState extends PersistentState {
         catch (ArithmeticException ignored) { updated = Long.MAX_VALUE; }
         if (updated != previous) {
             values.put(metric, updated);
-            markDirty();
+            setDirty();
         }
     }
 
@@ -485,6 +490,7 @@ public final class LeaderboardState extends PersistentState {
         if (overrides != null) overrides.forEach(values::put);
         return new StatSnapshot(snapshot.uuid(), snapshot.name(), values);
     }
+
     StatSnapshot applyStoredCustomMetrics(StatSnapshot snapshot) {
         EnumMap<RankBoardMod.Metric, Long> values = new EnumMap<>(snapshot.values());
         EnumMap<RankBoardMod.Metric, Long> custom = customMetricValues.get(snapshot.uuid());
@@ -512,19 +518,19 @@ public final class LeaderboardState extends PersistentState {
     public boolean isNameColorEnabled(UUID uuid) { return !nameColorDisabledPlayers.contains(uuid); }
     public void setNameColorEnabled(UUID uuid, boolean enabled) {
         boolean changed = enabled ? nameColorDisabledPlayers.remove(uuid) : nameColorDisabledPlayers.add(uuid);
-        if (changed) markDirty();
+        if (changed) setDirty();
     }
 
     public boolean isLookMenuEnabled(UUID uuid) { return !lookMenuDisabledPlayers.contains(uuid); }
     public void setLookMenuEnabled(UUID uuid, boolean enabled) {
         boolean changed = enabled ? lookMenuDisabledPlayers.remove(uuid) : lookMenuDisabledPlayers.add(uuid);
-        if (changed) markDirty();
+        if (changed) setDirty();
     }
 
     public boolean isJoinMenuEnabled(UUID uuid) { return !joinMenuDisabledPlayers.contains(uuid); }
     public void setJoinMenuEnabled(UUID uuid, boolean enabled) {
         boolean changed = enabled ? joinMenuDisabledPlayers.remove(uuid) : joinMenuDisabledPlayers.add(uuid);
-        if (changed) markDirty();
+        if (changed) setDirty();
     }
 
     public BoardPreference boardPreference(UUID uuid) { return boardPreferences.get(uuid); }
@@ -532,13 +538,13 @@ public final class LeaderboardState extends PersistentState {
     public void setBoardPreference(UUID uuid, RankBoardMod.Period period, RankBoardMod.Metric metric,
                                    boolean enabled, boolean carousel) {
         BoardPreference replacement = new BoardPreference(period, metric, enabled, carousel, false);
-        if (!replacement.equals(boardPreferences.put(uuid, replacement))) markDirty();
+        if (!replacement.equals(boardPreferences.put(uuid, replacement))) setDirty();
     }
 
     public void setOverviewPreference(UUID uuid, RankBoardMod.Period period, boolean enabled) {
         BoardPreference replacement = new BoardPreference(
                 period, RankBoardMod.Metric.PLAY_TIME, enabled, false, enabled);
-        if (!replacement.equals(boardPreferences.put(uuid, replacement))) markDirty();
+        if (!replacement.equals(boardPreferences.put(uuid, replacement))) setDirty();
     }
 
     public void disableBoard(UUID uuid) {
@@ -546,7 +552,7 @@ public final class LeaderboardState extends PersistentState {
         if (current != null && current.enabled()) {
             boardPreferences.put(uuid, new BoardPreference(
                     current.period(), current.metric(), false, current.carousel(), current.overview()));
-            markDirty();
+            setDirty();
         }
     }
 
@@ -556,14 +562,14 @@ public final class LeaderboardState extends PersistentState {
         BoardPreference replacement = new BoardPreference(period, metric, true, false, false);
         if (!replacement.equals(globalBoardPreference)) {
             globalBoardPreference = replacement;
-            markDirty();
+            setDirty();
         }
     }
 
     public void clearGlobalBoardPreference() {
         if (globalBoardPreference != null) {
             globalBoardPreference = null;
-            markDirty();
+            setDirty();
         }
     }
 
@@ -661,10 +667,10 @@ public final class LeaderboardState extends PersistentState {
     public record BoardPreference(RankBoardMod.Period period, RankBoardMod.Metric metric,
                                   boolean enabled, boolean carousel, boolean overview) { }
 
-    private static NbtList writePlayers(Map<UUID, Map<RankBoardMod.Metric, Long>> players) {
-        NbtList list = new NbtList();
+    private static ListTag writePlayers(Map<UUID, Map<RankBoardMod.Metric, Long>> players) {
+        ListTag list = new ListTag();
         players.forEach((uuid, values) -> {
-            NbtCompound entry = new NbtCompound();
+            CompoundTag entry = new CompoundTag();
             NbtCompat.putUuid(entry, "uuid", uuid);
             values.forEach((metric, value) -> entry.putLong(metric.command, value));
             list.add(entry);
@@ -672,10 +678,10 @@ public final class LeaderboardState extends PersistentState {
         return list;
     }
 
-    private static Map<UUID, Map<RankBoardMod.Metric, Long>> readPlayers(NbtCompound owner) {
+    private static Map<UUID, Map<RankBoardMod.Metric, Long>> readPlayers(CompoundTag owner) {
         Map<UUID, Map<RankBoardMod.Metric, Long>> players = new HashMap<>();
-        for (NbtElement element : NbtCompat.getList(owner, "players", NbtElement.COMPOUND_TYPE)) {
-            NbtCompound entry = (NbtCompound) element;
+        for (Tag element : NbtCompat.getList(owner, "players", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) element;
             Map<RankBoardMod.Metric, Long> values = new EnumMap<>(RankBoardMod.Metric.class);
             for (RankBoardMod.Metric metric : RankBoardMod.Metric.values()) {
                 if (entry.contains(metric.command)) values.put(metric, NbtCompat.getLong(entry, metric.command));
@@ -707,19 +713,19 @@ public final class LeaderboardState extends PersistentState {
             }
             return changed;
         }
-        NbtCompound toNbt() {
-            NbtCompound nbt = new NbtCompound(); nbt.putString("period", period.name()); nbt.putString("key", key);
+        CompoundTag toNbt() {
+            CompoundTag nbt = new CompoundTag(); nbt.putString("period", period.name()); nbt.putString("key", key);
             nbt.putBoolean("complete", complete); nbt.put("players", writePlayers(players));
-            NbtList partial = new NbtList();
-            partialMetrics.forEach(metric -> partial.add(NbtString.of(metric.name())));
+            ListTag partial = new ListTag();
+            partialMetrics.forEach(metric -> partial.add(StringTag.valueOf(metric.name())));
             nbt.put("partialMetrics", partial);
             return nbt;
         }
-        static PeriodData fromNbt(NbtCompound nbt, boolean legacyHistory) {
+        static PeriodData fromNbt(CompoundTag nbt, boolean legacyHistory) {
             PeriodData data = new PeriodData(RankBoardMod.Period.valueOf(NbtCompat.getString(nbt, "period")),
                     NbtCompat.getString(nbt, "key"), !legacyHistory && NbtCompat.getBoolean(nbt, "complete"));
             data.players.putAll(readPlayers(nbt));
-            for (NbtElement element : NbtCompat.getList(nbt, "partialMetrics", NbtElement.STRING_TYPE)) {
+            for (Tag element : NbtCompat.getList(nbt, "partialMetrics", Tag.TAG_STRING)) {
                 try { data.partialMetrics.add(RankBoardMod.Metric.valueOf(NbtCompat.asString(element))); }
                 catch (IllegalArgumentException ignored) { }
             }

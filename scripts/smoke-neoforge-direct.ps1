@@ -23,7 +23,6 @@ if ($ComparisonHelperJar -and (-not $CacheComparisonRegression -or $StartupOnly)
 }
 . (Join-Path $PSScriptRoot 'player-directory-fixture.ps1')
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$neoForgeProject = Join-Path $projectRoot 'neoforge'
 $projectProperties = Get-Content (Join-Path $projectRoot 'gradle.properties') |
     Where-Object { $_ -match '^mod_version=' } |
     Select-Object -First 1
@@ -96,17 +95,21 @@ pause-when-empty-seconds=0
     if ($OfflineDirectoryRegression -or $CacheComparisonRegression) { Initialize-DirectoryRegressionFixture $testDirectory $version }
     $stderr = Join-Path $testDirectory 'gradle.stderr.log'
     $gameLog = Join-Path $testDirectory 'logs/latest.log'
-    $range = if ($version.StartsWith('26.1')) { '[26.1,26.2)' } elseif ($version -eq '26.2') { '[26.2]' } elseif ($version -eq '26.3') { '[26.3]' } else { '[1.21,1.22)' }
-    $dependency = if ($version.StartsWith('26.1')) { '26.1.0' } elseif ($version -eq '26.2') { '26.2.0.41-beta' } elseif ($version -eq '26.3') { '26.3.0.1-beta' } else { '21.0' }
+    $subproject = switch ($version) {
+        { $_ -in @('1.21', '1.21.1', '1.21.2', '1.21.3', '1.21.4') } { '1.21.4-neoforge'; break }
+        { $_ -in @('1.21.5', '1.21.6', '1.21.7', '1.21.8') } { '1.21.5-neoforge'; break }
+        { $_ -in @('1.21.9', '1.21.10') } { '1.21.10-neoforge'; break }
+        '1.21.11' { '1.21.11-neoforge'; break }
+        { $_ -in @('26.1', '26.1.1', '26.1.2', '26.2') } { '26.1.2-neoforge'; break }
+        '26.3' { '26.3-neoforge'; break }
+        default { throw "No NeoForge subproject mapped for $version" }
+    }
     $command = @()
     if ($javaHomesArgument) { $command += $javaHomesArgument }
     $command += @(
-        '-p', 'neoforge', 'runServer', '-Puniversal_smoke=true',
+        ":${subproject}:runServer", '-Psmoke_run=true',
         "-Prankboard_run_directory=$testDirectory",
-        "-Pminecraft_version=$version", "-Pminecraft_version_range=$range",
-        "-Pneo_version=$($neoVersions[$version])", "-Pneo_dependency_version=$dependency",
-        "-Pparchment_minecraft_version=$version", '-Pparchment_mappings_version=none',
-        "-Pmod_version=$modVersion", '--no-daemon', '--console=plain'
+        '--no-daemon', '--console=plain'
     )
     $argumentLine = ($command | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $process = $null

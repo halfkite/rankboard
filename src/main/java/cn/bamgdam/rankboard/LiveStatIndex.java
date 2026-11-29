@@ -2,13 +2,13 @@ package cn.bamgdam.rankboard;
 
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
-import net.minecraft.block.Block;
-import net.minecraft.item.Item;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.stat.Stat;
-import net.minecraft.stat.StatHandler;
-import net.minecraft.stat.Stats;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stat;
+import net.minecraft.stats.Stats;
+import net.minecraft.stats.StatsCounter;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,8 +51,8 @@ public final class LiveStatIndex {
 
     static boolean isTracking(MinecraftServer server) {
         if (mixinLoaded) return true;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            return player.getStatHandler() instanceof StatTotalsAccess;
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            return player.getStats() instanceof StatTotalsAccess;
         }
         return false;
     }
@@ -66,7 +66,7 @@ public final class LiveStatIndex {
         Stat<?>[] mined = new Stat<?>[blocks.size()];
         int minedBit = bit(RankBoardMod.Metric.MINED);
         for (int i = 0; i < blocks.size(); i++) {
-            Stat<?> stat = Stats.MINED.getOrCreateStat(blocks.get(i));
+            Stat<?> stat = Stats.BLOCK_MINED.get(blocks.get(i));
             mined[i] = stat;
             addMask(masks, stat, minedBit);
         }
@@ -79,9 +79,9 @@ public final class LiveStatIndex {
         int craftedBit = bit(RankBoardMod.Metric.CRAFTED);
         for (int i = 0; i < items.size(); i++) {
             Item item = items.get(i);
-            Stat<?> dropStat = Stats.DROPPED.getOrCreateStat(item);
-            Stat<?> pickStat = Stats.PICKED_UP.getOrCreateStat(item);
-            Stat<?> craftStat = Stats.CRAFTED.getOrCreateStat(item);
+            Stat<?> dropStat = Stats.ITEM_DROPPED.get(item);
+            Stat<?> pickStat = Stats.ITEM_PICKED_UP.get(item);
+            Stat<?> craftStat = Stats.ITEM_CRAFTED.get(item);
             dropped[i] = dropStat;
             pickedUp[i] = pickStat;
             crafted[i] = craftStat;
@@ -93,7 +93,7 @@ public final class LiveStatIndex {
         Stat<?>[] food = new Stat<?>[foodItems.size()];
         int foodBit = bit(RankBoardMod.Metric.FOOD);
         for (int i = 0; i < foodItems.size(); i++) {
-            Stat<?> stat = Stats.USED.getOrCreateStat(foodItems.get(i));
+            Stat<?> stat = Stats.ITEM_USED.get(foodItems.get(i));
             food[i] = stat;
             addMask(masks, stat, foodBit);
         }
@@ -101,7 +101,7 @@ public final class LiveStatIndex {
         Stat<?>[] placed = new Stat<?>[blockItems.size()];
         int placedBit = bit(RankBoardMod.Metric.PLACED);
         for (int i = 0; i < blockItems.size(); i++) {
-            Stat<?> stat = Stats.USED.getOrCreateStat(blockItems.get(i));
+            Stat<?> stat = Stats.ITEM_USED.get(blockItems.get(i));
             placed[i] = stat;
             addMask(masks, stat, placedBit);
         }
@@ -109,23 +109,23 @@ public final class LiveStatIndex {
         Stat<?>[] redstone = new Stat<?>[redstoneItems.size()];
         int redstoneBit = bit(RankBoardMod.Metric.REDSTONE_PLACED);
         for (int i = 0; i < redstoneItems.size(); i++) {
-            Stat<?> stat = Stats.USED.getOrCreateStat(redstoneItems.get(i));
+            Stat<?> stat = Stats.ITEM_USED.get(redstoneItems.get(i));
             redstone[i] = stat;
             addMask(masks, stat, redstoneBit);
         }
 
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.PLAY_TIME), bit(RankBoardMod.Metric.PLAY_TIME));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.DEATHS), bit(RankBoardMod.Metric.DEATHS));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.AVIATE_ONE_CM), bit(RankBoardMod.Metric.ELYTRA_DISTANCE));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.JUMP), bit(RankBoardMod.Metric.JUMPS));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.MOB_KILLS), bit(RankBoardMod.Metric.KILLS));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.PLAYER_KILLS),
+        addMask(masks, StatCompat.customStat("PLAY_TIME"), bit(RankBoardMod.Metric.PLAY_TIME));
+        addMask(masks, StatCompat.customStat("DEATHS"), bit(RankBoardMod.Metric.DEATHS));
+        addMask(masks, StatCompat.customStat("AVIATE_ONE_CM"), bit(RankBoardMod.Metric.ELYTRA_DISTANCE));
+        addMask(masks, StatCompat.customStat("JUMP"), bit(RankBoardMod.Metric.JUMPS));
+        addMask(masks, StatCompat.customStat("MOB_KILLS"), bit(RankBoardMod.Metric.KILLS));
+        addMask(masks, StatCompat.customStat("PLAYER_KILLS"),
                 bit(RankBoardMod.Metric.KILLS) | bit(RankBoardMod.Metric.PVP_KILLS));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.ANIMALS_BRED), bit(RankBoardMod.Metric.BREEDING));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.TRADED_WITH_VILLAGER), bit(RankBoardMod.Metric.TRADES));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.FISH_CAUGHT), bit(RankBoardMod.Metric.FISHING));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.DAMAGE_TAKEN), bit(RankBoardMod.Metric.DAMAGE_TAKEN));
-        addMask(masks, Stats.CUSTOM.getOrCreateStat(Stats.DAMAGE_DEALT), bit(RankBoardMod.Metric.DAMAGE_DEALT));
+        addMask(masks, StatCompat.customStat("ANIMALS_BRED"), bit(RankBoardMod.Metric.BREEDING));
+        addMask(masks, StatCompat.customStat("TRADED_WITH_VILLAGER"), bit(RankBoardMod.Metric.TRADES));
+        addMask(masks, StatCompat.customStat("FISH_CAUGHT"), bit(RankBoardMod.Metric.FISHING));
+        addMask(masks, StatCompat.customStat("DAMAGE_TAKEN"), bit(RankBoardMod.Metric.DAMAGE_TAKEN));
+        addMask(masks, StatCompat.customStat("DAMAGE_DEALT"), bit(RankBoardMod.Metric.DAMAGE_DEALT));
 
         minedStats = mined;
         droppedStats = dropped;
@@ -183,8 +183,8 @@ public final class LiveStatIndex {
 
     static void clearDirtyMetrics() { DIRTY_METRICS.set(0); }
 
-    static long read(ServerPlayerEntity player, RankBoardMod.Metric metric) {
-        StatHandler handler = player.getStatHandler();
+    static long read(ServerPlayer player, RankBoardMod.Metric metric) {
+        StatsCounter handler = player.getStats();
         if (handler instanceof StatTotalsAccess access) {
             return access.rankboard$readMetric(metric.ordinal());
         }
@@ -201,9 +201,9 @@ public final class LiveStatIndex {
         };
     }
 
-    private static long sumStats(StatHandler handler, Stat<?>[] stats) {
+    private static long sumStats(StatsCounter handler, Stat<?>[] stats) {
         long sum = 0L;
-        for (Stat<?> stat : stats) sum += handler.getStat(stat);
+        for (Stat<?> stat : stats) sum += handler.getValue(stat);
         return sum;
     }
 

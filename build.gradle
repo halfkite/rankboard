@@ -1,75 +1,9 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id 'fabric-loom' version '1.18.0-alpha.9' apply false
     id 'net.fabricmc.fabric-loom' version '1.18.0-alpha.9' apply false
-    id 'maven-publish'
-}
-
-def usesMojangNames = project.minecraft_version.tokenize('.')[0] as int >= 26
-apply plugin: usesMojangNames ? 'net.fabricmc.fabric-loom' : 'fabric-loom'
-
-def buildTimestamp = new Date().format('yyMMddHHmm', TimeZone.getTimeZone('Asia/Shanghai'))
-version = "${project.mod_version}+mc${project.minecraft_version}+${buildTimestamp}"
-group = project.maven_group
-
-base {
-    archivesName = project.archives_base_name
-}
-
-repositories {
-    mavenCentral()
-    maven { url = 'https://maven.fabricmc.net/' }
-}
-
-def versionParts = project.minecraft_version.tokenize('.').collect { it as int }
-def usesModernApi = versionParts[0] >= 26 || (versionParts[0] == 1 && versionParts[1] == 21 && versionParts.size() > 2 && versionParts[2] >= 5)
-def usesLateApi = versionParts[0] >= 26 || (versionParts[0] == 1 && versionParts[1] == 21 && versionParts.size() > 2 && versionParts[2] >= 9)
-def usesLatestApi = versionParts[0] >= 26 || (versionParts[0] == 1 && versionParts[1] == 21 && versionParts.size() > 2 && versionParts[2] >= 11)
-
-// Allow reproducible offline builds to point Loom at an already cached version
-// metadata JSON without changing the normal online resolution behavior.
-if (project.findProperty('loom_custom_metadata')) {
-    loom.customMinecraftMetadata = project.findProperty('loom_custom_metadata').toString()
-}
-
-sourceSets.main.java {
-    if (versionParts[0] >= 26) {
-        setSrcDirs(['src/mojmap/java'])
-        // The NeoForge bootstrap is packaged separately by the NeoForge project.
-        // Fabric 26.x builds must not compile this NeoForge-only entrypoint.
-        exclude 'cn/bamgdam/rankboard/UniversalNeoForgeEntrypoint.java'
-    } else if (usesModernApi) {
-        exclude 'cn/bamgdam/rankboard/NbtCompat.java'
-        exclude 'cn/bamgdam/rankboard/PersistentStateCompat.java'
-        exclude 'cn/bamgdam/rankboard/TextCompat.java'
-        srcDir 'src/modern/java'
-    }
-    if (usesLateApi && versionParts[0] < 26) {
-        exclude 'cn/bamgdam/rankboard/PlayerCompat.java'
-        exclude 'cn/bamgdam/rankboard/PlayerDirectoryCompat.java'
-        exclude 'cn/bamgdam/rankboard/ProfileCompat.java'
-        srcDir 'src/late/java'
-    }
-    if (usesLatestApi && versionParts[0] < 26) {
-        exclude 'cn/bamgdam/rankboard/CommandPermissionCompat.java'
-        exclude 'cn/bamgdam/rankboard/ModernPersistentStateCompat.java'
-        srcDir 'src/latest/java'
-    }
-}
-
-dependencies {
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    if (project.findProperty('mapping_type') != 'none') {
-        mappings project.findProperty('mapping_type') == 'official'
-                ? loom.officialMojangMappings()
-                : "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    }
-    if (versionParts[0] >= 26) {
-        implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-        implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    } else {
-        modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-        modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    }
+    id 'net.neoforged.moddev' version '2.0.147' apply false
 }
 
 def npmExecutable = System.getProperty('os.name').toLowerCase().contains('windows') ? 'npm.cmd' : 'npm'
@@ -93,37 +27,37 @@ tasks.register('webBuild', Exec) {
     commandLine npmExecutable, 'run', 'build'
 }
 
-processResources {
-    dependsOn tasks.named('webBuild')
-    def minimumLoaderVersion = '0.15.11'
-    def minimumJavaVersion = versionParts[0] >= 26 ? '25' : '21'
-    def minecraftDependency = project.findProperty('minecraft_dependency') ?: project.minecraft_version
-    inputs.property 'version', project.version
-    inputs.property 'minecraft_dependency', minecraftDependency
-    inputs.property 'minimum_loader_version', minimumLoaderVersion
-    inputs.property 'minimum_java_version', minimumJavaVersion
-    filesMatching('fabric.mod.json') {
-        expand 'version': inputs.properties.version,
-                'minecraft_version': inputs.properties.minecraft_dependency,
-                'minimum_loader_version': inputs.properties.minimum_loader_version,
-                'minimum_java_version': inputs.properties.minimum_java_version
+def releaseSettings = new JsonSlurper().parseText(file('settings.json').text)
+def publishedVersionNames = releaseSettings.publishVersions as List<String>
+def publishedVersionProjects = subprojects.findAll { publishedVersionNames.contains(it.name) }
+
+tasks.register('buildAllVersions') {
+    dependsOn publishedVersionProjects.collect { it.tasks.named('build') }
+    doLast {
+        def releaseDir = layout.buildDirectory.dir('libs/release').get().asFile
+        if (releaseDir.exists()) {
+            releaseDir.listFiles()?.each { if (it.isFile() && it.name.endsWith('.jar')) it.delete() }
+        } else if (!releaseDir.mkdirs()) {
+            throw new GradleException("Could not create release directory: ${releaseDir}")
+        }
+        publishedVersionProjects.each { versionProject ->
+            def loader = versionProject.property('loader').toString()
+            def mcVersion = versionProject.property('mc_version_int').toString().toInteger()
+            def artifactTask = (loader == 'fabric' && mcVersion < 1260000 && mcVersion < 260000)
+                    ? versionProject.tasks.named('remapJar').get()
+                    : versionProject.tasks.named('jar').get()
+            copy {
+                from artifactTask.archiveFile
+                into releaseDir
+            }
+        }
+        println "Built ${publishedVersionProjects.size()} zero-reflection artifacts into ${releaseDir}"
     }
-    from('web/dist') {
-        into 'rankboard-web'
+}
+
+tasks.register('cleanTemporaryBuilds') {
+    doLast {
+        subprojects.each { delete it.layout.buildDirectory }
+        delete layout.buildDirectory.dir('tmp')
     }
-}
-
-tasks.withType(JavaCompile).configureEach {
-    it.options.release = usesLatestApi && versionParts[0] >= 26 ? 25 : 21
-}
-
-java {
-    withSourcesJar()
-    def targetJava = usesLatestApi && versionParts[0] >= 26 ? JavaVersion.VERSION_25 : JavaVersion.VERSION_21
-    sourceCompatibility = targetJava
-    targetCompatibility = targetJava
-}
-
-if (project.hasProperty('rankboard_unified_namespace')) {
-    apply from: 'unified/namespace-sources.gradle'
 }

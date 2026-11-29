@@ -3,15 +3,14 @@ package cn.bamgdam.rankboard;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.block.Block;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.registry.Registries;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.WorldSavePath;
-
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.storage.LevelResource;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
@@ -76,30 +75,19 @@ final class StatReader {
 
     private StatReader() { }
 
-    /** Loads a complete persistent cache on ordinary startups. A filesystem scan
-     * is reserved for first installation, an invalid cache, or an OP request. */
     static void initialize(MinecraftServer server) {
         PERIOD_DATA_REVISION.incrementAndGet();
-        long generation = GENERATION.incrementAndGet();
         Future<?> oldTask = warmupTask;
         if (oldTask != null) oldTask.cancel(true);
         warmupTask = null;
         ready = false;
-        PROCESSED.set(0);
-        TOTAL.set(0);
-        CACHE.clear();
-        SOURCE_MODIFIED.clear();
-        prepareItemSets();
+        loadedFromPersistentCacheOnly = false;
+        PROCESSED.set(0); TOTAL.set(0); CACHE.clear(); SOURCE_MODIFIED.clear(); prepareItemSets();
         persistentCacheLoaded = loadPersistentCache(server);
-        if (!persistentCacheLoaded) {
-            startWarmup(server);
-            return;
-        }
-        if (generation != GENERATION.get()) return;
+        if (!persistentCacheLoaded) { startWarmup(server); return; }
         ready = true;
         loadedFromPersistentCacheOnly = true;
-        TOTAL.set(CACHE.size());
-        PROCESSED.set(CACHE.size());
+        TOTAL.set(CACHE.size()); PROCESSED.set(CACHE.size());
         RankBoardMod.LOGGER.info("Loaded persistent history cache: {} player files; skipping startup stat scan", CACHE.size());
     }
 
@@ -109,13 +97,13 @@ final class StatReader {
         Future<?> oldTask = warmupTask;
         if (oldTask != null) oldTask.cancel(true);
         ready = false;
-        loadedFromPersistentCacheOnly = false;
         PROCESSED.set(0);
         TOTAL.set(0);
         CACHE.clear();
         SOURCE_MODIFIED.clear();
         prepareItemSets();
         persistentCacheLoaded = loadPersistentCache(server);
+        // Persisted values are preview-only until every source file is verified.
         int filesPerSecond = RankBoardConfig.get().historyFilesPerSecond;
         warmupTask = LOADER.submit(() -> warmup(server, generation, filesPerSecond));
     }
@@ -127,7 +115,16 @@ final class StatReader {
         warmupTask = null;
         ready = false;
         persistentCacheLoaded = false;
-        loadedFromPersistentCacheOnly = false;
+    }
+
+    static void capturePlayer(MinecraftServer server, ServerPlayer player) {
+        StatSnapshot snapshot = fromPlayer(player);
+        UUID uuid = player.getUUID();
+        CACHE.put(uuid, snapshot);
+        Path path = server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuid + ".json");
+        SOURCE_MODIFIED.put(uuid, modifiedTime(path));
+        savePersistentCache(server);
+        WebDashboard.invalidateRankings();
     }
 
     static void reloadPlayer(MinecraftServer server, UUID uuid) {
@@ -136,8 +133,10 @@ final class StatReader {
             try { Thread.sleep(1000); } catch (InterruptedException exception) { Thread.currentThread().interrupt(); return; }
             if (generation != GENERATION.get()) return;
             Map<UUID, String> names = readKnownNames(server);
-            Path path = server.getSavePath(WorldSavePath.STATS).resolve(uuid + ".json");
+            Path path = server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuid + ".json");
             long modified = modifiedTime(path);
+            // Keep the disconnect-time in-memory snapshot until the vanilla file
+            // actually advances; an unchanged file is older than the captured value.
             if (modified == SOURCE_MODIFIED.getOrDefault(uuid, -1L)) return;
             readSnapshot(path, names).ifPresent(snapshot -> {
                 CACHE.put(uuid, snapshot);
@@ -146,16 +145,6 @@ final class StatReader {
                 WebDashboard.invalidateRankings();
             });
         });
-    }
-
-    static void capturePlayer(MinecraftServer server, ServerPlayerEntity player) {
-        StatSnapshot snapshot = fromPlayer(player);
-        UUID uuid = player.getUuid();
-        CACHE.put(uuid, snapshot);
-        Path path = server.getSavePath(WorldSavePath.STATS).resolve(uuid + ".json");
-        SOURCE_MODIFIED.put(uuid, modifiedTime(path));
-        savePersistentCache(server);
-        WebDashboard.invalidateRankings();
     }
 
     static Map<UUID, StatSnapshot> cacheSnapshot() {
@@ -195,8 +184,8 @@ final class StatReader {
             UUID uuid = entry.getKey();
             if (!java.util.Objects.equals(expectedCache.get(uuid), CACHE.get(uuid))) return false;
 
-            Path path = server.getSavePath(WorldSavePath.STATS).resolve(uuid + ".json");
-            ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
+            Path path = server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuid + ".json");
+            ServerPlayer online = server.getPlayerList().getPlayer(uuid);
             if (online != null) {
                 if (!fromPlayer(online).equals(entry.getValue())) return false;
             } else if (!java.util.Objects.equals(sourceVersions.get(uuid), statFileVersion(path))) {
@@ -207,7 +196,7 @@ final class StatReader {
         for (Map.Entry<UUID, StatSnapshot> entry : latestSnapshots.entrySet()) {
             UUID uuid = entry.getKey();
             CACHE.put(uuid, entry.getValue());
-            SOURCE_MODIFIED.put(uuid, statFileVersion(server.getSavePath(WorldSavePath.STATS)
+            SOURCE_MODIFIED.put(uuid, statFileVersion(server.getWorldPath(LevelResource.PLAYER_STATS_DIR)
                     .resolve(uuid + ".json")).modifiedMillis());
         }
         savePersistentCache(server);
@@ -234,7 +223,7 @@ final class StatReader {
     static int totalFiles() { return TOTAL.get(); }
     static String progress() { return processed() + "/" + totalFiles(); }
     static long lastOnline(MinecraftServer server, UUID uuid) {
-        if (server.getPlayerManager().getPlayer(uuid) != null) return System.currentTimeMillis();
+        if (server.getPlayerList().getPlayer(uuid) != null) return System.currentTimeMillis();
         return SOURCE_MODIFIED.getOrDefault(uuid, -1L);
     }
 
@@ -243,20 +232,22 @@ final class StatReader {
     static List<StatSnapshot> readAll(MinecraftServer server, RankBoardMod.Metric onlyMetric) {
         Map<UUID, StatSnapshot> snapshots = new HashMap<>(CACHE);
         if (RankBoardConfig.get().modWhitelistEnabled) {
-            snapshots.entrySet().removeIf(entry -> !RankBoardWhitelist.matches(
-                    server, entry.getKey(), entry.getValue().name()));
+            snapshots.entrySet().removeIf(entry -> !RankBoardWhitelist.matches(server,
+                    entry.getKey(), entry.getValue().name()));
         }
         // Live handlers are already in memory and are always newer than files on disk.
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (RankBoardConfig.get().modWhitelistEnabled
-                    && !RankBoardWhitelist.matches(server, player.getUuid(), player.getName().getString())) continue;
-            snapshots.put(player.getUuid(), fromPlayer(player, onlyMetric));
+                    && !RankBoardWhitelist.matches(server, player.getUUID(), player.getName().getString())) continue;
+            snapshots.put(player.getUUID(), fromPlayer(player, onlyMetric));
         }
         LeaderboardState state = LeaderboardState.get(server);
-        List<StatSnapshot> result = new ArrayList<>(snapshots.size());
-        snapshots.values().forEach(snapshot -> result.add(onlyMetric == null ? state.applyCustomMetrics(snapshot)
-                : state.applyCustomMetric(snapshot, onlyMetric)));
-        return result;
+        List<StatSnapshot> results = new ArrayList<>(snapshots.size());
+        for (StatSnapshot snapshot : snapshots.values()) {
+            results.add(onlyMetric == null ? state.applyCustomMetrics(snapshot)
+                    : state.applyCustomMetric(snapshot, onlyMetric));
+        }
+        return results;
     }
 
     private static void warmup(MinecraftServer server, long generation, int filesPerSecond) {
@@ -266,7 +257,7 @@ final class StatReader {
             Set<UUID> whitelist = readWhitelistNames(server).keySet();
             Set<UUID> modWhitelist = RankBoardConfig.get().modWhitelistEnabled
                     ? RankBoardWhitelist.allowedUuids(names) : Set.of();
-            Path directory = server.getSavePath(WorldSavePath.STATS);
+            Path directory = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
             List<Path> files;
             try (Stream<Path> stream = Files.isDirectory(directory) ? Files.list(directory) : Stream.empty()) {
             files = stream.filter(path -> path.getFileName().toString().endsWith(".json"))
@@ -328,7 +319,8 @@ final class StatReader {
             server.execute(() -> {
                 LeaderboardState.get(server).rollPeriods(server);
                 BoardService.restoreGlobal(server);
-                for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) BoardService.restore(player);
+                for (var player : server.getPlayerList().getPlayers()) BoardService.restore(player);
+                BoardService.refreshAll(server);
                 WebDashboard.invalidateRankings();
             });
         } catch (InterruptedException exception) {
@@ -357,7 +349,14 @@ final class StatReader {
         if (!Files.isRegularFile(path) && Files.isRegularFile(legacy)) {
             try {
                 Files.createDirectories(path.getParent());
-                Files.copy(legacy, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Path temporary = path.resolveSibling(path.getFileName() + ".migration.tmp");
+                Files.copy(legacy, temporary, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(temporary, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                    Files.move(temporary, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
                 migrated = true;
             } catch (IOException exception) {
                 RankBoardMod.LOGGER.warn("Could not migrate legacy history cache {} to {}", legacy, path, exception);
@@ -369,7 +368,7 @@ final class StatReader {
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             if (!root.has("schema") || root.get("schema").getAsInt() != PERSISTENT_CACHE_SCHEMA
                     || !root.has("complete") || !root.get("complete").getAsBoolean()) {
-                if (migrated) Files.deleteIfExists(path);
+                rollbackMigratedCache(path, migrated);
                 return false;
             }
             Map<UUID, String> knownNames = readKnownNames(server);
@@ -378,6 +377,8 @@ final class StatReader {
                 JsonObject entry = element.getAsJsonObject();
                 UUID uuid = UUID.fromString(entry.get("uuid").getAsString());
                 String name = knownNames.getOrDefault(uuid, entry.get("name").getAsString());
+                if (RankBoardConfig.get().modWhitelistEnabled
+                        && !RankBoardWhitelist.matches(server, uuid, name)) continue;
                 Map<RankBoardMod.Metric, Long> values = new EnumMap<>(RankBoardMod.Metric.class);
                 JsonObject storedValues = entry.getAsJsonObject("values");
                 for (RankBoardMod.Metric metric : RankBoardMod.Metric.values()) {
@@ -388,24 +389,31 @@ final class StatReader {
                 SOURCE_MODIFIED.put(uuid, entry.get("modified").getAsLong());
             }
             if (CACHE.isEmpty() && root.getAsJsonArray("players").size() > 0) {
-                if (migrated) Files.deleteIfExists(path);
+                rollbackMigratedCache(path, migrated);
                 return false;
             }
-            if (migrated) Files.deleteIfExists(legacy);
+            if (migrated) {
+                try {
+                    Files.deleteIfExists(legacy);
+                } catch (IOException exception) {
+                    RankBoardMod.LOGGER.warn("Could not delete migrated legacy history cache {}", legacy, exception);
+                }
+            }
             RankBoardMod.LOGGER.info("Loaded persistent history cache: {} player files", CACHE.size());
             return true;
         } catch (Exception exception) {
             CACHE.clear();
             SOURCE_MODIFIED.clear();
-            if (migrated) {
-                try { Files.deleteIfExists(path); }
-                catch (IOException cleanupException) {
-                    RankBoardMod.LOGGER.warn("Could not remove invalid migrated history cache {}", path, cleanupException);
-                }
-            }
+            rollbackMigratedCache(path, migrated);
             RankBoardMod.LOGGER.warn("Could not load persistent history cache {}; rebuilding it", path, exception);
             return false;
         }
+    }
+
+    private static void rollbackMigratedCache(Path path, boolean migrated) {
+        if (!migrated) return;
+        try { Files.deleteIfExists(path); }
+        catch (IOException exception) { RankBoardMod.LOGGER.warn("Could not remove invalid migrated cache {}", path, exception); }
     }
 
     private static void savePersistentCache(MinecraftServer server) {
@@ -435,10 +443,10 @@ final class StatReader {
             pendingSave = null;
             pendingSaveServer = null;
         }
-        if (ready) for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        if (ready) for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             StatSnapshot snapshot = fromPlayer(player);
             CACHE.put(snapshot.uuid(), snapshot);
-            SOURCE_MODIFIED.put(snapshot.uuid(), modifiedTime(server.getSavePath(WorldSavePath.STATS)
+            SOURCE_MODIFIED.put(snapshot.uuid(), modifiedTime(server.getWorldPath(LevelResource.PLAYER_STATS_DIR)
                     .resolve(snapshot.uuid() + ".json")));
         }
         writePersistentCache(server, GENERATION.get());
@@ -494,7 +502,7 @@ final class StatReader {
     }
 
     private static Path legacyPersistentCachePath(MinecraftServer server) {
-        return server.getRunDirectory().resolve("rankboard-history-cache.json");
+        return server.getServerDirectory().resolve("rankboard-history-cache.json");
     }
 
     private static long modifiedTime(Path path) {
@@ -519,11 +527,11 @@ final class StatReader {
     }
 
     static Map<UUID, String> readWhitelistNames(MinecraftServer server) {
-        return readProfileNames(server.getRunDirectory().resolve("whitelist.json"));
+        return readProfileNames(server.getServerDirectory().resolve("whitelist.json"));
     }
 
     private static Map<UUID, String> readKnownNames(MinecraftServer server) {
-        Map<UUID, String> names = readProfileNames(server.getRunDirectory().resolve("usercache.json"));
+        Map<UUID, String> names = readProfileNames(server.getServerDirectory().resolve("usercache.json"));
         names.putAll(readWhitelistNames(server));
         return names;
     }
@@ -560,17 +568,17 @@ final class StatReader {
         BLOCK_ITEMS.clear();
         BLOCK_IDS.clear();
         REDSTONE_COMPONENT_ITEMS.clear();
-        counterBlocks = Registries.BLOCK.stream().toList();
-        counterItems = Registries.ITEM.stream().toList();
+        counterBlocks = BuiltInRegistries.BLOCK.stream().toList();
+        counterItems = BuiltInRegistries.ITEM.stream().toList();
         List<Item> food = new ArrayList<>();
         List<Item> placed = new ArrayList<>();
         List<Item> redstone = new ArrayList<>();
-        for (Block block : Registries.BLOCK) {
-            BLOCK_IDS.add(Registries.BLOCK.getId(block).toString());
+        for (Block block : BuiltInRegistries.BLOCK) {
+            BLOCK_IDS.add(RegistryKeyCompat.id(BuiltInRegistries.BLOCK, block));
         }
-        for (Item item : Registries.ITEM) {
-            String id = Registries.ITEM.getId(item).toString();
-            if (ComponentLookupCompat.has(item.getComponents(), DataComponentTypes.FOOD)) { FOOD_ITEMS.add(id); food.add(item); }
+        for (Item item : BuiltInRegistries.ITEM) {
+            String id = RegistryKeyCompat.id(BuiltInRegistries.ITEM, item);
+            if (ComponentLookupCompat.has(item.components(), DataComponents.FOOD)) { FOOD_ITEMS.add(id); food.add(item); }
             if (item instanceof BlockItem) { BLOCK_ITEMS.add(id); placed.add(item); }
             if (RankBoardMod.isRedstoneComponent(item)) { REDSTONE_COMPONENT_ITEMS.add(id); redstone.add(item); }
         }
@@ -580,9 +588,9 @@ final class StatReader {
         LiveStatIndex.rebuild(counterBlocks, counterItems, foodCounterItems, blockCounterItems, redstoneCounterItems);
     }
 
-    static StatSnapshot fromPlayer(ServerPlayerEntity player) { return fromPlayer(player, null); }
+    static StatSnapshot fromPlayer(ServerPlayer player) { return fromPlayer(player, null); }
 
-    static StatSnapshot fromPlayer(ServerPlayerEntity player, RankBoardMod.Metric onlyMetric) {
+    static StatSnapshot fromPlayer(ServerPlayer player, RankBoardMod.Metric onlyMetric) {
         Map<RankBoardMod.Metric, Long> values = new EnumMap<>(RankBoardMod.Metric.class);
         if (onlyMetric != null) {
             values.put(onlyMetric, LeaderboardReadScope.read(player, onlyMetric));
@@ -596,7 +604,7 @@ final class StatReader {
                 }
             }
         }
-        return new StatSnapshot(player.getUuid(), player.getName().getString(), values);
+        return new StatSnapshot(player.getUUID(), player.getName().getString(), values);
     }
 
     private static Map<RankBoardMod.Metric, Long> readValues(JsonObject stats) {
@@ -661,5 +669,5 @@ record StatFileVersion(long modifiedMillis, long size) { }
 
 record StatSnapshot(UUID uuid, String name, Map<RankBoardMod.Metric, Long> values) {
     long value(RankBoardMod.Metric metric) { return values.getOrDefault(metric, 0L); }
-    static StatSnapshot fromPlayer(ServerPlayerEntity player) { return StatReader.fromPlayer(player); }
+    static StatSnapshot fromPlayer(ServerPlayer player) { return StatReader.fromPlayer(player); }
 }

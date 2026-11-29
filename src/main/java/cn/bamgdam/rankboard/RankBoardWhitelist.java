@@ -1,9 +1,9 @@
 package cn.bamgdam.rankboard;
 
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
 import net.minecraft.server.MinecraftServer;
 
@@ -12,8 +12,8 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,7 +46,7 @@ final class RankBoardWhitelist {
             if (!root.isJsonArray()) throw new IllegalArgumentException("root must be an array");
             for (JsonElement element : root.getAsJsonArray()) {
                 if (!element.isJsonObject()) continue;
-                JsonObject object = element.getAsJsonObject();
+                var object = element.getAsJsonObject();
                 if (object.has("uuid")) {
                     try { uuids.add(UUID.fromString(object.get("uuid").getAsString())); }
                     catch (IllegalArgumentException ignored) { }
@@ -68,11 +68,15 @@ final class RankBoardWhitelist {
     static synchronized boolean add(MinecraftServer server, String input) throws IOException {
         String value = input.strip();
         if (value.isEmpty()) throw new IllegalArgumentException("玩家名或 UUID 不能为空");
-        Set<UUID> uuids = new HashSet<>(current.uuids);
-        Set<String> names = new HashSet<>(current.names);
-        try { uuids.add(UUID.fromString(value)); }
-        catch (IllegalArgumentException exception) { names.add(value.toLowerCase(Locale.ROOT)); }
-        boolean changed = !uuids.equals(current.uuids) || !names.equals(current.names);
+        Rules rules = current;
+        Set<UUID> uuids = new HashSet<>(rules.uuids);
+        Set<String> names = new HashSet<>(rules.names);
+        try {
+            uuids.add(UUID.fromString(value));
+        } catch (IllegalArgumentException exception) {
+            names.add(value.toLowerCase(Locale.ROOT));
+        }
+        boolean changed = !uuids.equals(rules.uuids) || !names.equals(rules.names);
         if (changed) write(server, uuids, names);
         load(server);
         return changed;
@@ -98,15 +102,19 @@ final class RankBoardWhitelist {
     }
 
     static boolean matches(MinecraftServer server, UUID uuid, String name) {
-        return current.uuids.contains(uuid)
-                || (name != null && current.names.contains(name.toLowerCase(Locale.ROOT)));
+        Rules rules = current;
+        return rules.uuids.contains(uuid)
+                || (name != null && rules.names.contains(name.toLowerCase(Locale.ROOT)));
     }
 
     static Set<UUID> allowedUuids(Map<UUID, String> knownNames) {
-        Set<UUID> result = new HashSet<>(current.uuids);
-        knownNames.forEach((uuid, name) -> {
-            if (name != null && current.names.contains(name.toLowerCase(Locale.ROOT))) result.add(uuid);
-        });
+        Rules rules = current;
+        Set<UUID> result = new HashSet<>(rules.uuids);
+        if (!rules.names.isEmpty()) {
+            knownNames.forEach((uuid, name) -> {
+                if (name != null && rules.names.contains(name.toLowerCase(Locale.ROOT))) result.add(uuid);
+            });
+        }
         return result;
     }
 

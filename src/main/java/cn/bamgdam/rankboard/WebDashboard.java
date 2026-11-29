@@ -319,7 +319,7 @@ final class WebDashboard {
     private static Path resolveIcon(MinecraftServer server, String configuredPath) {
         Path iconDirectory = RankBoardConfig.configDirectory(server).toAbsolutePath().normalize();
         Path configFallback = iconDirectory.resolve("server-icon.png").normalize();
-        Path serverFallback = server.getRunDirectory().resolve("server-icon.png").toAbsolutePath().normalize();
+        Path serverFallback = server.getServerDirectory().resolve("server-icon.png").toAbsolutePath().normalize();
         String raw = configuredPath == null ? "" : configuredPath.strip();
         try {
             Path requested = Path.of(raw);
@@ -403,7 +403,7 @@ final class WebDashboard {
         String value = configuredName.strip();
         if (!value.equalsIgnoreCase("auto") && !value.isEmpty()) return value;
         Properties serverProperties = new Properties();
-        Path path = server.getRunDirectory().resolve("server.properties");
+        Path path = server.getServerDirectory().resolve("server.properties");
         try (var reader = Files.newBufferedReader(path)) {
             serverProperties.load(reader);
             String motd = serverProperties.getProperty("motd", "Minecraft Server")
@@ -418,7 +418,7 @@ final class WebDashboard {
 
     private static String resolveDefaultSwitcherName(MinecraftServer server, String displayName) {
         Properties serverProperties = new Properties();
-        Path path = server.getRunDirectory().resolve("server.properties");
+        Path path = server.getServerDirectory().resolve("server.properties");
         String gameMode = "survival";
         try (var reader = Files.newBufferedReader(path)) {
             serverProperties.load(reader);
@@ -595,7 +595,7 @@ final class WebDashboard {
                 player.add("metrics", values);
             }
             player.addProperty("lastOnline", StatReader.lastOnline(server, entry.uuid));
-            player.addProperty("online", server.getPlayerManager().getPlayer(entry.uuid) != null);
+            player.addProperty("online", server.getPlayerList().getPlayer(entry.uuid) != null);
             players.add(player);
         }
         root.add("players", players);
@@ -633,7 +633,7 @@ final class WebDashboard {
     private static boolean isIncluded(MinecraftServer server, LeaderboardState state, UUID uuid, String name,
                                       boolean onlineOnly) {
         return RankBoardMod.isIncluded(server, state, uuid, name)
-                && (!onlineOnly || server.getPlayerManager().getPlayer(uuid) != null);
+                && (!onlineOnly || server.getPlayerList().getPlayer(uuid) != null);
     }
 
     private static void site(HttpExchange exchange) throws IOException {

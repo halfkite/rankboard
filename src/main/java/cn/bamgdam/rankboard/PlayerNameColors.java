@@ -1,79 +1,97 @@
 package cn.bamgdam.rankboard;
 
-import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket;
-import net.minecraft.scoreboard.ServerScoreboard;
-import net.minecraft.scoreboard.Team;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.scores.PlayerTeam;
+//#if MC >= 260300
+import net.minecraft.world.scores.TeamColor;
+
+import java.util.EnumMap;
+import java.util.Optional;
+//#endif
 
 public final class PlayerNameColors {
     private static final String TEAM_PREFIX = "rbc_";
+    //#if MC >= 260300
+    private static final EnumMap<ChatFormatting, Optional<TeamColor>> TEAM_COLORS = buildTeamColors();
+
+    private static EnumMap<ChatFormatting, Optional<TeamColor>> buildTeamColors() {
+        EnumMap<ChatFormatting, Optional<TeamColor>> map = new EnumMap<>(ChatFormatting.class);
+        for (TeamColor color : TeamColor.values()) {
+            map.put(ChatFormatting.valueOf(color.name()), Optional.of(color));
+        }
+        return map;
+    }
+    //#endif
 
     private PlayerNameColors() { }
 
-    public static Text decorate(ServerPlayerEntity player, Text fallback) {
-        RankBoardMod.Metric metric = BoardService.selectedMetric(player.getUuid());
-        if (metric == null || RankBoardConfig.get().nameColorMode != RankBoardConfig.NameColorMode.ENABLED) {
-            return fallback;
-        }
-        LeaderboardState.BoardPreference preference = LeaderboardState.get(PlayerCompat.server(player))
-                .boardPreference(player.getUuid());
-        boolean carousel = preference != null && preference.carousel();
-        MutableText name = RankBoardColors.text(player.getName().getString(), metric, carousel);
-        Team team = PlayerCompat.server(player).getScoreboard().getScoreHolderTeam(player.getName().getString());
+    public static Component decorate(ServerPlayer player, Component fallback) {
+        RankBoardMod.Metric metric = BoardService.selectedMetric(player.getUUID());
+        if (metric == null || RankBoardConfig.get().nameColorMode != RankBoardConfig.NameColorMode.ENABLED) return fallback;
+        boolean carousel = isCarousel(player);
+        MutableComponent name = RankBoardColors.text(player.getName().getString(), metric, carousel);
+        PlayerTeam team = PlayerCompat.server(player).getScoreboard().getPlayersTeam(player.getScoreboardName());
         if (team == null || isRankBoardTeam(team)) return name;
-        return team.getPrefix().copy().append(name).append(team.getSuffix());
+        return team.getPlayerPrefix().copy().append(name).append(team.getPlayerSuffix());
     }
 
-    static void refresh(ServerPlayerEntity player) {
+    static void refresh(ServerPlayer player) {
         MinecraftServer server = PlayerCompat.server(player);
         ServerScoreboard scoreboard = server.getScoreboard();
-        String holder = player.getName().getString();
-        Team current = scoreboard.getScoreHolderTeam(holder);
-        RankBoardMod.Metric metric = BoardService.selectedMetric(player.getUuid());
-        LeaderboardState.BoardPreference preference = LeaderboardState.get(server).boardPreference(player.getUuid());
-        boolean carousel = preference != null && preference.carousel();
+        String holder = player.getScoreboardName();
+        PlayerTeam current = scoreboard.getPlayersTeam(holder);
+        RankBoardMod.Metric metric = BoardService.selectedMetric(player.getUUID());
         boolean active = metric != null && RankBoardConfig.get().nameColorMode == RankBoardConfig.NameColorMode.ENABLED;
-
         if (!active) {
-            if (isRankBoardTeam(current)) scoreboard.removeScoreHolderFromTeam(holder, current);
+            if (isRankBoardTeam(current)) scoreboard.removePlayerFromTeam(holder, current);
         } else if (current == null || isRankBoardTeam(current)) {
-            Formatting color = RankBoardColors.legacy(metric, carousel);
-            String teamName = TEAM_PREFIX + color.getColorIndex();
-            Team target = scoreboard.getTeam(teamName);
-            if (target == null) target = scoreboard.addTeam(teamName);
-            if (target.getColor() != color) target.setColor(color);
-            if (current != target) scoreboard.addScoreHolderToTeam(holder, target);
+            ChatFormatting color = RankBoardColors.legacy(metric, isCarousel(player));
+            String teamName = TEAM_PREFIX + color.ordinal();
+            PlayerTeam target = scoreboard.getPlayerTeam(teamName);
+            if (target == null) target = scoreboard.addPlayerTeam(teamName);
+            setTeamColor(target, color);
+            if (current != target) scoreboard.addPlayerToTeam(holder, target);
         }
-
-        PlayerListS2CPacket packet = new PlayerListS2CPacket(
-                PlayerListS2CPacket.Action.UPDATE_DISPLAY_NAME, player);
-        for (ServerPlayerEntity viewer : server.getPlayerManager().getPlayerList()) {
-            viewer.networkHandler.sendPacket(packet);
-        }
+        ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(
+                ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, player);
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) viewer.connection.send(packet);
     }
 
-    static void refreshAll(MinecraftServer server) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) refresh(player);
-    }
+    static void refreshAll(MinecraftServer server) { server.getPlayerList().getPlayers().forEach(PlayerNameColors::refresh); }
 
-    static void disconnect(ServerPlayerEntity player) {
+    static void disconnect(ServerPlayer player) {
         ServerScoreboard scoreboard = PlayerCompat.server(player).getScoreboard();
-        Team team = scoreboard.getScoreHolderTeam(player.getName().getString());
-        if (isRankBoardTeam(team)) scoreboard.removeScoreHolderFromTeam(player.getName().getString(), team);
+        PlayerTeam team = scoreboard.getPlayersTeam(player.getScoreboardName());
+        if (isRankBoardTeam(team)) scoreboard.removePlayerFromTeam(player.getScoreboardName(), team);
     }
 
     static void clear(MinecraftServer server) {
         ServerScoreboard scoreboard = server.getScoreboard();
-        for (Team team : java.util.List.copyOf(scoreboard.getTeams())) {
-            if (isRankBoardTeam(team)) scoreboard.removeTeam(team);
+        for (PlayerTeam team : java.util.List.copyOf(scoreboard.getPlayerTeams())) {
+            if (isRankBoardTeam(team)) scoreboard.removePlayerTeam(team);
         }
     }
 
-    private static boolean isRankBoardTeam(Team team) {
-        return team != null && team.getName().startsWith(TEAM_PREFIX);
+    private static boolean isRankBoardTeam(PlayerTeam team) { return team != null && team.getName().startsWith(TEAM_PREFIX); }
+
+    private static boolean isCarousel(ServerPlayer player) {
+        LeaderboardState.BoardPreference preference = LeaderboardState.get(PlayerCompat.server(player))
+                .boardPreference(player.getUUID());
+        return preference != null && preference.carousel();
+    }
+
+    private static void setTeamColor(PlayerTeam team, ChatFormatting color) {
+        //#if MC >= 260300
+        Optional<TeamColor> mapped = TEAM_COLORS.get(color);
+        if (mapped != null) team.setColor(mapped);
+        //#else
+        //$$ team.setColor(color);
+        //#endif
     }
 }

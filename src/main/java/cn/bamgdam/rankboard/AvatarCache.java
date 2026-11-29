@@ -1,11 +1,11 @@
+
 package cn.bamgdam.rankboard;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.authlib.properties.Property;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
@@ -23,7 +23,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.Collection;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,9 +39,9 @@ final class AvatarCache {
 
     private AvatarCache() { }
 
-    static void cacheOnJoin(MinecraftServer server, ServerPlayerEntity player) {
+    static void cacheOnJoin(MinecraftServer server, ServerPlayer player) {
         if (!RankBoardConfig.get().avatarCacheEnabled) return;
-        UUID uuid = player.getUuid();
+        UUID uuid = player.getUUID();
         String resolvedSkinUrl = skinUrl(player);
         boolean avatarService = resolvedSkinUrl == null;
         if (avatarService) resolvedSkinUrl = "https://mc-heads.net/avatar/" + uuid + "/64";
@@ -54,7 +53,7 @@ final class AvatarCache {
     }
 
     static Path path(MinecraftServer server, UUID uuid) {
-        return server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("rankboard").resolve("avatars").resolve(uuid + ".png");
+        return server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("rankboard").resolve("avatars").resolve(uuid + ".png");
     }
 
     private static boolean isFresh(Path path) {
@@ -67,9 +66,10 @@ final class AvatarCache {
         }
     }
 
-    private static String skinUrl(ServerPlayerEntity player) {
-        Collection<Property> textures = ProfileCompat.textures(player.getGameProfile());
-        for (Property property : textures) {
+    private static String skinUrl(ServerPlayer player) {
+        java.util.Collection<com.mojang.authlib.properties.Property> textures =
+                ProfileCompat.textures(player.getGameProfile());
+        for (com.mojang.authlib.properties.Property property : textures) {
             try {
                 String decoded = new String(Base64.getDecoder().decode(property.value()), StandardCharsets.UTF_8);
                 JsonObject root = JsonParser.parseString(decoded).getAsJsonObject();

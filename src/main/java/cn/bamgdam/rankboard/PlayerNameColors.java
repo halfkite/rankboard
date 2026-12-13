@@ -8,7 +8,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.PlayerTeam;
-//#if MC >= 260300
+//#if MC >= 260200
 import net.minecraft.world.scores.TeamColor;
 
 import java.util.EnumMap;
@@ -17,7 +17,7 @@ import java.util.Optional;
 
 public final class PlayerNameColors {
     private static final String TEAM_PREFIX = "rbc_";
-    //#if MC >= 260300
+    //#if MC >= 260200
     private static final EnumMap<ChatFormatting, Optional<TeamColor>> TEAM_COLORS = buildTeamColors();
 
     private static EnumMap<ChatFormatting, Optional<TeamColor>> buildTeamColors() {
@@ -87,7 +87,7 @@ public final class PlayerNameColors {
     }
 
     private static void setTeamColor(PlayerTeam team, ChatFormatting color) {
-        //#if MC >= 260300
+        //#if MC >= 260200
         Optional<TeamColor> mapped = TEAM_COLORS.get(color);
         if (mapped != null) team.setColor(mapped);
         //#else

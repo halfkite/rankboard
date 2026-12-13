@@ -4,7 +4,7 @@
 
 ## 功能概览
 
-- **单包双加载器**：从 `2.0.0` 起使用单一 `rankboard-<version>+mc1.21-26.3.jar` 覆盖 Fabric 与 NeoForge 的 34 个版本组合（1.21–1.21.11 与 26.1–26.3），无需客户端模组。
+- 请按加载器和游戏版本选择独立的 JAR。26.4 需要 Java 25，Fabric 端使用 Loader 0.20.1 或更高版本及匹配的 Fabric API，NeoForge 端使用 26.4.0.25-beta 或更高版本。
 - **20 项统计榜单**：记录在线时间、放置、挖掘、死亡、鞘翅飞行、食物、跳跃、击杀、受伤、伤害输出、PvP、繁殖、交易、钓鱼、丢弃、拾取、合成、红石元件放置、摸鱼时长和破基岩数量。
 - **事件驱动实时索引**：通过 `StatHandlerMixin` 与 `LiveStatIndex` 在统计变化时以 O(1) 增量维护实时聚合指标并按脏位刷新，消除每 tick 全量扫描开销。
 - **可信周期**：区分完整与部分周期，排除缺失边界或累计值回退的数据；升级后新增榜单从首次可信基线开始。
@@ -211,7 +211,11 @@ Fabric 与 NeoForge 的 `1.21.x`、`26.x` 使用相同的三种模式。
 | `/leaderboard scoreboard clear` | 关闭全服共享侧边栏 |
 | `/leaderboard scoreboard cleanup` | 清理其他模组正在显示的计分板 |
 | `/leaderboard scoreboard blocking <true\|false\|status>` | 自动屏蔽其他模组计分板 |
-| `/leaderboard whitelist <true\|false\|status>` | 使用服务器白名单筛选排行榜 |
+| `/leaderboard whitelist setup` | 选择筛选方式并显示对应指令 |
+| `/leaderboard whitelist help` | 再次查看当前方式的用法 |
+| `/leaderboard whitelist status` | 显示当前模式，包括双名单取交集 |
+| `/leaderboard whitelist mod` | 使用下方 modwhitelist 的增删、列出和重载子命令 |
+| `/leaderboard whitelist true` 或 `false` | 仅切换服务器白名单筛选 |
 | `/leaderboard botfilter <true\|false\|status>` | 过滤 bot_ 前缀玩家 |
 | `/leaderboard customfilter <true\|false\|status>` | 过滤无法识别身份的历史玩家 |
 | `/leaderboard onlinefilter <true\|false\|status>` | 只显示当前在线玩家 |
@@ -378,7 +382,7 @@ web-theme-danger=auto                     # 错误警告色
 
 ## 白名单
 
-启用：
+周期、榜单和开关支持 Tab 补全。旧的 on/off、enable/disable 写法仍然有效。执行 `/leaderboard whitelist setup` 后选择模式。服务器模式使用原版名单，修改原版名单可能影响进服。模组模式只筛选 RankBoard，先用 `/leaderboard whitelist mod add Alex` 添加成员。手动编辑名单文件后用 `/leaderboard whitelist mod reload`，补读离线统计用 `/leaderboard cache reload`。无白名单模式仍保留其他筛选条件。
 
 ```text
 /leaderboard config set mod-whitelist-enabled true
@@ -437,18 +441,8 @@ GET /api/rankings?metric=playtime&from=2026-07-16&to=2026-07-20
 
 ## 构建
 
-构建统一单包需要安装 **JDK 21**、**JDK 25** 与 **Node.js 22**：
-
-```text
-pwsh -File scripts/build-unified.ps1
-```
-
-产物位于 `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar`，单个 JAR 同时兼容 Fabric 与 NeoForge 的 Minecraft 1.21–1.21.11 与 26.1–26.3，且不嵌套 `META-INF/jars/`。如需单模块开发编译，可执行 `gradlew.bat build`（产物位于 `build/libs/`）。
+Fabric 26.4 使用 JDK 25 和 Node.js 22。用 `gradlew.bat :26.4-fabric:build` 构建，用 `gradlew.bat :26.4-fabric:commandRegression` 验证指令。产物位于 `versions/26.4-fabric/build/libs/`。构建全部版本还需要 JDK 21，执行 `gradlew.bat buildAllVersions` 后从 `build/libs/release/` 获取各版本的独立包。
 
 ## GitHub Actions 发布
-
-推送到 `main` 或发起 Pull Request 时，`.github/workflows/build.yml` 会构建并校验统一单包；创建并发布 GitHub Release（例如标签 `2.1.0`）后，自动触发单一发布工作流：
-
-- `.github/workflows/release.yml`：构建并校验 `rankboard-<version>+mc1.21-26.3.jar`，从 `CHANGELOG.md` 提取对应版本更新日志，将其上传到 GitHub Release，并同步发布至 Modrinth（`fabric` + `neoforge`）与 CurseForge。
 
 需要补发或重跑已有版本时，可在 **Actions → Publish RankBoard → Run workflow** 填写 Release 标签与发布目标。仓库需配置 `MODRINTH_TOKEN`、`CURSEFORGE_TOKEN`；项目 ID 可用 `MODRINTH_PROJECT_ID`、`CURSEFORGE_PROJECT_ID` 覆盖。

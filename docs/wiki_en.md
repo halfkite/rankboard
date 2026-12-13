@@ -9,18 +9,18 @@ RankBoard is a server-side leaderboard mod. It reads vanilla statistics and prov
 | Name | Type | Notes |
 | --- | --- | --- |
 | Fabric API | Required for Fabric | Install the build matching the game version. |
-| Fabric Loader | Required for Fabric | `0.15.11+` for 1.21.x; `0.19.x` for 26.x. |
+| Fabric Loader | Required for Fabric | `0.15.11+` for 1.21.x; `0.19.x` for 26.1–26.3, `0.20.1+` for 26.4. |
 | NeoForge | Required for NeoForge | Install the exact NeoForge build for the game version. |
-| Java | Required | Java 21+ for `1.21–1.21.11`; Java 25+ for `26.1–26.3`. |
+| Java | Required | Java 21+ for `1.21–1.21.11`; Java 25+ for `26.1–26.4`. |
 
 ## Version support
 
-Starting in `2.0.0`, Fabric and NeoForge share a single universal JAR: `rankboard-2.1.0+mc1.21-26.3.jar`.
+Select the file matching your loader and game version, e.g. `rankboard-2.3.0+fabric+mc26.4.jar`.
 
 | Minecraft | Fabric | NeoForge | Notes |
 | --- | --- | --- | --- |
-| 1.21–1.21.11 | Supported | Supported | Single `rankboard-2.1.0+mc1.21-26.3.jar`, Java 21+ required. |
-| 26.1, 26.1.1, 26.1.2, 26.2, 26.3 | Supported | Supported | Same `rankboard-2.1.0+mc1.21-26.3.jar`, Java 25+ required. |
+| 1.21–1.21.11 | Supported | Supported | Java 21+ |
+| 26.1–26.4 | Supported | Supported | Java 25+ |
 
 > Install exactly one RankBoard JAR per server. When upgrading, remove any legacy `rankboard_wrapper` or per-version JARs from `mods/` to avoid conflicts.
 
@@ -106,7 +106,9 @@ Operators can change a display label with `/leaderboard label` and a metric colo
 /leaderboard displayfilter <metric> <true|false|status>
 /leaderboard cache <status|reload>
 /leaderboard cache threads <0-256|status>
-/leaderboard whitelist <true|false|status>
+/leaderboard whitelist [help|status|true|false]
+/leaderboard whitelist setup [server|mod|none]
+/leaderboard whitelist mod <add|remove|list|reload> [name|UUID]
 /leaderboard modwhitelist <add|remove|list|reload> [name|UUID]
 /leaderboard config <list|reload|get|set>
 /leaderboard ratelimit clear
@@ -175,6 +177,8 @@ GET /api/rankings?metric=kills&period=week
 Data and icon requests have separate IP-based rate limits. A limited request returns HTTP `429` with `Retry-After`; an operator can clear accumulated limits with `/leaderboard ratelimit clear`.
 
 ## Whitelists and filters
+
+Use `/leaderboard whitelist setup` to select a filter. The guide shows the applicable commands. Vanilla edits may affect server access. The mod list only affects RankBoard. Reload edited list files with `/leaderboard whitelist mod reload` and scan offline statistics with `/leaderboard cache reload`.
 
 ```properties
 mod-whitelist-enabled=false

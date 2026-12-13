@@ -4,7 +4,7 @@
 
 ## Features
 
-- **One Universal Dual-Loader JAR**: Starting in `2.0.0`, a single `rankboard-<version>+mc1.21-26.3.jar` supports all 34 Fabric and NeoForge combinations (`1.21–1.21.11` and `26.1–26.3`) with no client-side mod required.
+- Install the JAR for your loader and Minecraft version. For 26.4, use Java 25 with Fabric Loader 0.20.1+ and Fabric API, or NeoForge 26.4.0.25-beta or later.
 - **20 Ranking Metrics**: Tracks playtime, blocks placed and mined, deaths, elytra flight distance, food consumed, jumps, kills, damage taken and dealt, PvP kills, animal breeding, villager trades, fishing, dropped/picked-up/crafted items, redstone components placed, AFK time, and bedrock broken.
 - **Event-Driven Live Stat Tracking**: Uses `StatHandlerMixin` and `LiveStatIndex` to maintain O(1) incremental aggregate totals and dirty bitmasks whenever vanilla stats change, eliminating per-tick full-registry polling.
 - **Trustworthy periods**: Marks incomplete periods and excludes missing boundaries or counters that moved backwards; new metrics begin at their first trustworthy baseline.
@@ -212,7 +212,11 @@ Every command in the help system is clickable and fills the chat input when clic
 | `/leaderboard scoreboard clear` | Clear the server-wide sidebar |
 | `/leaderboard scoreboard cleanup` | Clear displayed scoreboards from other mods |
 | `/leaderboard scoreboard blocking <true\|false\|status>` | Automatically block other-mod scoreboards |
-| `/leaderboard whitelist <true\|false\|status>` | Filter rankings by the server whitelist |
+| `/leaderboard whitelist setup` | Choose a filter and display its commands |
+| `/leaderboard whitelist help` | Reopen instructions for the current filter |
+| `/leaderboard whitelist status` | Show the active filter, including the intersection of both lists |
+| `/leaderboard whitelist mod` | Use add, remove, list or reload as with modwhitelist |
+| `/leaderboard whitelist true` or `false` | Toggle only the vanilla list filter |
 | `/leaderboard botfilter <true\|false\|status>` | Filter players with a bot_ name prefix |
 | `/leaderboard customfilter <true\|false\|status>` | Filter unrecognized historical players |
 | `/leaderboard onlinefilter <true\|false\|status>` | Restrict rankings to online players |
@@ -379,7 +383,7 @@ Use `/leaderboard webtheme icon` for icon-derived colors, `/leaderboard webtheme
 
 ## Whitelist
 
-Enable:
+Use Tab for periods, metrics and switches. Existing on/off and enable/disable aliases still work. Run `/leaderboard whitelist setup` and select a mode. The server option reads the vanilla whitelist. Editing it can affect access to the server. The mod option only filters RankBoard. Add players with `/leaderboard whitelist mod add Alex`. Use `/leaderboard whitelist mod reload` after editing the list file and `/leaderboard cache reload` to scan offline statistics. Choosing none leaves other filters in place.
 
 ```text
 /leaderboard config set mod-whitelist-enabled true
@@ -438,18 +442,8 @@ The legacy `world/data/rankboard_leaderboard.dat` is automatically migrated at s
 
 ## Building
 
-Building the single universal JAR requires **JDK 21**, **JDK 25**, and **Node.js 22**:
-
-```text
-pwsh -File scripts/build-unified.ps1
-```
-
-Artifacts are written to `unified/build/libs/rankboard-<version>+mc1.21-26.3.jar` with no nested JARs (`META-INF/jars/`), supporting both Fabric and NeoForge across `1.21–1.21.11` and `26.1–26.3`. For single-target local compilation, run `gradlew.bat build` (outputs go to `build/libs/`).
+Use JDK 25 and Node.js 22 for Fabric 26.4. Run `gradlew.bat :26.4-fabric:build` and `gradlew.bat :26.4-fabric:commandRegression`. The JAR appears in `versions/26.4-fabric/build/libs/`. For the full release matrix install JDK 21 as well and run `gradlew.bat buildAllVersions`. Collect artifacts from `build/libs/release/`.
 
 ## GitHub Actions publishing
-
-Pushes and pull requests targeting `main` trigger `.github/workflows/build.yml` to build and validate the unified JAR without publishing externally. Creating and publishing a GitHub Release (for example, tag `2.1.0`) triggers the unified release workflow:
-
-- `.github/workflows/release.yml` builds and validates `rankboard-<version>+mc1.21-26.3.jar`, extracts the matching section from `CHANGELOG.md`, uploads the JAR to the GitHub Release, and publishes it to Modrinth (`fabric` + `neoforge`) and CurseForge.
 
 To re-run or repair an existing release, use **Actions → Publish RankBoard → Run workflow** and enter the Release tag and destinations. Configure `MODRINTH_TOKEN` and `CURSEFORGE_TOKEN` as repository secrets; project IDs can be overridden with `MODRINTH_PROJECT_ID` and `CURSEFORGE_PROJECT_ID`.

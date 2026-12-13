@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.3.0
+
+### 中文
+
+**新增 Minecraft 26.4 支持，重构排行榜指令，修复两处服务端崩溃。**
+
+- **白名单引导**　管理员使用 `/leaderboard whitelist setup` 选择服务器白名单、模组白名单或无白名单后，聊天栏会显示对应指令和操作提示。点击添加或移除可预填指令，补上玩家名或 UUID 后再确认。原版名单可能影响进服权限，模组名单只影响 RankBoard。
+- **状态与历史统计**　使用 `/leaderboard whitelist help` 重新打开引导，使用 `/leaderboard whitelist status` 查看实际筛选方式。两份名单同时开启时取交集。手动编辑模组名单后用 `/leaderboard whitelist mod reload`，补读离线统计用 `/leaderboard cache reload`。
+- **指令补全**　周期、榜单和开关支持 Tab 补全，榜单提示会显示自定义名称。保留 `/leaderboard modwhitelist` 和原有开关别名。在 26.4 对比测试中，普通玩家可见的 RankBoard 命令节点从 342 个降至 32 个。
+- **崩溃修复**　修复 1.21.1 真人进服时获取指令源导致的崩溃（[#7](https://github.com/halfkite/rankboard/issues/7)），以及 26.2 切换榜单时设置队伍颜色导致的崩溃（[#6](https://github.com/halfkite/rankboard/issues/6)）。
+
+**升级提示**　请按加载器和游戏版本选择一个 JAR，替换旧包。1.21–1.21.1 与 1.21.2–1.21.4 已分包，26.2 也有独立包。26.4 需要 Java 25，Fabric 使用 Loader 0.20.1+ 和对应版本的 Fabric API，NeoForge 使用 26.4.0.25-beta 或更高的 26.4 版本。
+
+### English
+
+**Minecraft 26.4 support, a smaller command tree and two server crash fixes.**
+
+- **Whitelist guide**　Run `/leaderboard whitelist setup` to select the vanilla whitelist, the RankBoard list or neither. Chat shows the relevant commands. Click add or remove to prefill a command, then enter a player and confirm. Editing the vanilla list can affect server access.
+- **Filter status and history**　Use `/leaderboard whitelist help` to reopen the guide and `/leaderboard whitelist status` to see the active filters. Players must match both lists when both are enabled. Use `/leaderboard whitelist mod reload` after editing the list file and `/leaderboard cache reload` to scan offline statistics.
+- **Tab completion**　Complete periods, metrics and switches with Tab. Suggestions respect custom metric names. Existing switch aliases and `/leaderboard modwhitelist` still work. In a 26.4 comparison, the RankBoard command tree for regular players shrank from 342 nodes to 32.
+- **Server fixes**　Fixed crashes when players joined 1.21.1 servers ([#7](https://github.com/halfkite/rankboard/issues/7)) and when switching leaderboards changed team colors on 26.2 ([#6](https://github.com/halfkite/rankboard/issues/6)).
+
+**Upgrading**　Replace the old JAR with one matching your loader and game version. Choose separate builds for 1.21–1.21.1, 1.21.2–1.21.4 and 26.2. For 26.4, use Java 25 with Fabric Loader 0.20.1+ and matching Fabric API, or NeoForge 26.4.0.25-beta or later in the 26.4 series.
+
 ## 2.2.0
 
 ### 中文

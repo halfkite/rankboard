@@ -9,18 +9,18 @@ RankBoard 是服务端排行榜模组。它读取原版统计数据，提供聊�
 | 名称 | 类型 | 说明 |
 | --- | --- | --- |
 | Fabric API | Fabric 必需 | 安装与游戏版本匹配的 Fabric API。 |
-| Fabric Loader | Fabric 必需 | 1.21 系列需要 `0.15.11+`；26.x 需要 `0.19.x`。 |
+| Fabric Loader | Fabric 必需 | 1.21 系列需要 `0.15.11+`；26.1–26.3 需要 `0.19.x`，26.4 使用 `0.20.1+`。 |
 | NeoForge | NeoForge 必需 | 安装与游戏版本精确匹配的 NeoForge。 |
-| Java | 必需 | 1.21–1.21.11 使用 Java 21+；26.1–26.3 使用 Java 25+。 |
+| Java | 必需 | 1.21–1.21.11 使用 Java 21+；26.1–26.4 使用 Java 25+。 |
 
 ## 版本支持
 
-从 `2.0.0` 起，Fabric 与 NeoForge 共用单个统一 JAR：`rankboard-2.1.0+mc1.21-26.3.jar`。
+按加载器和游戏版本选择文件，例如 `rankboard-2.3.0+fabric+mc26.4.jar`。
 
 | Minecraft | Fabric | NeoForge | 说明 |
 | --- | --- | --- | --- |
-| 1.21–1.21.11 | 支持 | 支持 | 统一包 `rankboard-2.1.0+mc1.21-26.3.jar`，需 Java 21+。 |
-| 26.1、26.1.1、26.1.2、26.2、26.3 | 支持 | 支持 | 同一统一包 `rankboard-2.1.0+mc1.21-26.3.jar`，需 Java 25+。 |
+| 1.21–1.21.11 | 支持 | 支持 | Java 21+ |
+| 26.1–26.4 | 支持 | 支持 | Java 25+ |
 
 > 一个服务端只保留一个 RankBoard JAR。若从旧版本升级，请清理旧的 `rankboard_wrapper` 或分版本包，避免加载冲突。
 
@@ -108,7 +108,9 @@ OP 可使用 `/leaderboard label` 自定义显示名，使用 `/leaderboard colo
 /leaderboard displayfilter <metric> <true|false|status>
 /leaderboard cache <status|reload>
 /leaderboard cache threads <0-256|status>
-/leaderboard whitelist <true|false|status>
+/leaderboard whitelist [help|status|true|false]
+/leaderboard whitelist setup [server|mod|none]
+/leaderboard whitelist mod <add|remove|list|reload> [name|UUID]
 /leaderboard modwhitelist <add|remove|list|reload> [name|UUID]
 /leaderboard config <list|reload|get|set>
 /leaderboard ratelimit clear
@@ -177,6 +179,8 @@ GET /api/rankings?metric=kills&period=week
 网页数据请求与图标请求均受独立 IP 限流保护。超限时会返回 HTTP `429` 与 `Retry-After`；OP 可用 `/leaderboard ratelimit clear` 清除累计限制。
 
 ## 白名单与过滤
+
+输入 `/leaderboard whitelist setup` 选择筛选方式，聊天栏会显示对应指令。修改原版白名单可能影响进服，模组名单只影响 RankBoard。手动修改模组名单文件后用 `/leaderboard whitelist mod reload`，需要补读离线统计时用 `/leaderboard cache reload`。
 
 ```properties
 mod-whitelist-enabled=false

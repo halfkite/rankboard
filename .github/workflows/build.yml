@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Verify zero-reflection & build 12 JARs
+    name: Verify zero-reflection & build JARs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,13 +49,13 @@ jobs:
             tests/java/cn/bamgdam/rankboard/FlightDistanceMathTest.java
           java -cp "$output" cn.bamgdam.rankboard.FlightDistanceMathTest
 
-      - name: Build all 12 Fabric & NeoForge JARs
+      - name: Build all Fabric & NeoForge JARs
         shell: bash
         run: |
-          ./gradlew buildAllVersions --no-daemon --console=plain \
+          ./gradlew buildAllVersions :1.21.1-fabric:commandRegression :26.2-fabric:commandRegression :26.4-fabric:commandRegression --no-daemon --console=plain \
             "-Dorg.gradle.java.installations.paths=$JAVA_HOME_21_X64,$JAVA_HOME_25_X64"
 
-      - name: Verify all 12 JARs and reject embedded JARs
+      - name: Verify all JARs and reject embedded JARs
         shell: bash
         run: |
           python - <<'PY'

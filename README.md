@@ -10,14 +10,14 @@
 
 ## Support & Dependencies
 
-### Supports Minecraft 1.21–26.3 on Fabric & NeoForge
+### Minecraft 1.21–26.4 on Fabric & NeoForge
 
 | Name | Type | Link | Notes |
 | --- | --- | --- | --- |
-| Fabric Loader | Required for Fabric | [Official](https://fabricmc.net/use/installer/) | `0.15.11+` for 1.21.x; `0.19.x` for 26.x |
+| Fabric Loader | Required for Fabric | [Official](https://fabricmc.net/use/installer/) | `0.15.11+` for 1.21.x; `0.19.x` for 26.1–26.3, `0.20.1+` for 26.4 |
 | Fabric API | Required for Fabric | [Official](https://fabricmc.net/) | Match the target Minecraft version |
 | NeoForge | Required for NeoForge | [Official](https://neoforged.net/) | Install for the matching game version |
-| Java | Required | — | Java 21+ for 1.21–1.21.11; Java 25+ for 26.1–26.3 |
+| Java | Required | — | Java 21+ for 1.21–1.21.11; Java 25+ for 26.1–26.4 |
 
 ## Documentation
 
@@ -39,11 +39,11 @@ The layout of this page is inspired by [Carpet-Igny-Addition](https://github.com
 
 RankBoard is a server-side leaderboard mod for Fabric and NeoForge. Players do not need any client-side mod to view and filter server leaderboards via the vanilla scoreboard sidebar, clickable chat menu, or built-in web dashboard.
 
-Current version: `2.1.0` (single universal dual-loader `rankboard-2.1.0+mc1.21-26.3.jar`)　|　[Changelog](CHANGELOG.md)　|　[English documentation](docs/rankboard_en.md)　|　[English Wiki](docs/wiki_en.md)　|　[中文文档](docs/rankboard.md)
+[RankBoard 2.3.0](https://github.com/halfkite/rankboard/releases/tag/2.3.0)　|　[Changelog](CHANGELOG.md)　|　[English documentation](docs/rankboard_en.md)　|　[English Wiki](docs/wiki_en.md)　|　[中文文档](docs/rankboard.md)
 
 ### Features
 
-- **One Universal JAR**: A single `rankboard-2.1.0+mc1.21-26.3.jar` covers all 34 Fabric and NeoForge combinations (`1.21–1.21.11` and `26.1–26.3`).
+- **Command completion** — Press Tab to choose a period and metric. Operators can run `/leaderboard whitelist setup` to choose a filter and see the matching commands.
 - **20 Metrics × 5 Periods**: Tracks playtime (`playtime`), blocks placed (`placed`), blocks mined (`mined`), deaths (`deaths`), 64-bit elytra flight (`elytra`), food consumed (`food`), jumps (`jumps`), kills (`kills`), damage taken (`damage`), damage dealt (`dealt`), PvP (`pvp`), breeding (`breeding`), villager trades (`trades`), fishing (`fishing`), items dropped (`dropped`), items picked up (`picked`), items crafted (`crafted`), redstone components (`redstone`), AFK time (`afk`), and bedrock broken (`bedrock`), all supporting `daily` / `weekly` / `monthly` / `yearly` / `all` periods.
 - **Event-Driven Live Indexing & Low Overhead**: `2.1.0` introduces `StatHandlerMixin` and `LiveStatIndex` to maintain aggregate metrics such as Redstone Builder with O(1) incremental updates on stat writes and dirty-bitmask refreshes, eliminating per-tick full scans alongside hot-path caching and greatly reduced cross-version reflection.
 - **In-Game Experience & Name Colors**: Personal single-metric/overview sidebars, server-wide shared sidebars, auto-carousel, and join restoration; look-up + sneak shortcut menu, clickable menu, `/leaderboard intro`, and `true` / `false` / `scoreboard-only` name-color modes.
@@ -68,22 +68,22 @@ See the [full English documentation](docs/rankboard_en.md) and [English Wiki](do
 
 ### 支持与依赖
 
-#### 支持 1.21–26.3 Fabric 与 NeoForge
+#### 支持 1.21–26.4 Fabric 与 NeoForge
 
 | 名称 | 类型 | 链接 | 备注 |
 | --- | --- | --- | --- |
-| Fabric Loader | Fabric 必须 | [官方](https://fabricmc.net/use/installer/) | 1.21.x 使用 `0.15.11+`；26.x 使用 `0.19.x` |
+| Fabric Loader | Fabric 必须 | [官方](https://fabricmc.net/use/installer/) | 1.21.x 使用 `0.15.11+`；26.1–26.3 使用 `0.19.x`，26.4 使用 `0.20.1+` |
 | Fabric API | Fabric 必须 | [官方](https://fabricmc.net/) | 与目标 Minecraft 版本匹配 |
 | NeoForge | NeoForge 必须 | [官方](https://neoforged.net/) | 安装对应游戏版本 |
-| Java | 必须 | — | 1.21–1.21.11 需要 Java 21+；26.1–26.3 需要 Java 25+ |
+| Java | 必须 | — | 1.21–1.21.11 需要 Java 21+；26.1–26.4 需要 Java 25+ |
 
 RankBoard 是一个面向 Fabric 与 NeoForge 的服务端排行榜模组。玩家无需安装客户端模组，即可通过原版计分板侧边栏、聊天栏菜单以及内置网页看板查看与筛选服务器排行榜。
 
-当前版本：`2.1.0`（单包双加载器 `rankboard-2.1.0+mc1.21-26.3.jar`）　|　[更新日志](CHANGELOG.md)　|　[完整中文文档](docs/rankboard.md)　|　[中文 Wiki](docs/wiki_zh.md)　|　[English documentation](docs/rankboard_en.md)
+[RankBoard 2.3.0](https://github.com/halfkite/rankboard/releases/tag/2.3.0)　|　[更新日志](CHANGELOG.md)　|　[完整中文文档](docs/rankboard.md)　|　[中文 Wiki](docs/wiki_zh.md)　|　[English documentation](docs/rankboard_en.md)
 
 ### 功能简介
 
-- **单包全兼容**：一个 `rankboard-2.1.0+mc1.21-26.3.jar` 覆盖 Fabric 与 NeoForge 的 34 个版本组合（1.21–1.21.11 与 26.1–26.3）
+- **指令补全** — 按 Tab 选择周期和榜单。管理员输入 `/leaderboard whitelist setup` 选择筛选方式，聊天栏会显示对应的用法和指令。
 - **20 项统计 × 5 种周期**：涵盖在线时长（`playtime`）、放置（`placed`）、挖掘（`mined`）、死亡（`deaths`）、64 位鞘翅飞行（`elytra`）、干饭（`food`）、跳跃（`jumps`）、击杀（`kills`）、受伤（`damage`）、输出（`dealt`）、PvP（`pvp`）、繁殖（`breeding`）、交易（`trades`）、钓鱼（`fishing`）、丢弃（`dropped`）、拾取（`picked`）、合成（`crafted`）、红石大蛇（`redstone`）、摸鱼时长（`afk`）和破基岩（`bedrock`），均支持 `daily` / `weekly` / `monthly` / `yearly` / `all` 周期
 - **事件驱动实时索引与低开销**：`2.1.0` 引入 `StatHandlerMixin` 与 `LiveStatIndex`，在统计写入时以 O(1) 增量维护红石大蛇榜等聚合指标并按脏位刷新，消除每 tick 全量遍历；兼顾热路径缓存并大幅削减跨版本反射
 - **游戏内体验与名称着色**：支持个人单榜/总览、全服共享榜、自动轮播与进服恢复；支持抬头+潜行快捷菜单、可点击菜单、`/leaderboard intro` 榜单介绍以及 `true` / `false` / `scoreboard-only` 三种名字颜色模式

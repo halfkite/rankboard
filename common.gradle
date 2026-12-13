@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 final String modLoader = project.property('loader').toString()
 final boolean isFabric = modLoader == 'fabric'
 final int mcVersion = project.property('mc_version_int').toString().toInteger()
@@ -238,4 +240,25 @@ tasks.withType(JavaCompile).configureEach {
 tasks.withType(org.gradle.api.tasks.bundling.AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
+}
+
+if (isFabric && mcVersion in [12101, 260200, 260400]) {
+    def commandTest = tasks.register('compileCommandRegression', JavaCompile) {
+        dependsOn tasks.named('classes')
+        source rootProject.file('tests/integration/' + project.minecraft_version)
+        if (mcVersion == 260400) source rootProject.file('tests/java')
+        classpath = sourceSets.main.runtimeClasspath
+        destinationDirectory = layout.buildDirectory.dir('command-regression/classes')
+    }
+    tasks.register('commandRegression', JavaExec) {
+        dependsOn commandTest
+        classpath = files(commandTest.flatMap { it.destinationDirectory }) + sourceSets.main.runtimeClasspath
+        mainClass = 'cn.bamgdam.rankboard.CommandRegression'
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaMajor) }
+        jvmArgs '-XX:ActiveProcessorCount=4'
+        doFirst {
+            workingDir = Files.createTempDirectory(
+                    layout.buildDirectory.get().asFile.toPath(), 'command-test-').toFile()
+        }
+    }
 }

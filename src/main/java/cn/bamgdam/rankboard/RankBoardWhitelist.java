@@ -94,6 +94,11 @@ final class RankBoardWhitelist {
         return changed;
     }
 
+    static boolean isEmpty() {
+        Rules rules = current;
+        return rules.uuids.isEmpty() && rules.names.isEmpty();
+    }
+
     static List<String> entries() {
         List<String> entries = new ArrayList<>();
         current.uuids.stream().map(UUID::toString).sorted().forEach(entries::add);

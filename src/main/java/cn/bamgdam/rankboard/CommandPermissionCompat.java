@@ -19,6 +19,44 @@ final class CommandPermissionCompat {
 
     private CommandPermissionCompat() { }
 
+    static java.util.function.Predicate<CommandSourceStack> requiresLevel(int level) {
+        //#if MC >= 260400
+        return net.minecraft.commands.Commands.hasPermission(
+                new net.minecraft.server.permissions.PermissionCheck.Require(LEVELS[level]));
+        //#else
+        //$$ return source -> has(source, level);
+        //#endif
+    }
+
+    static java.util.function.Predicate<CommandSourceStack> helpRequirement() {
+        //#if MC >= 260400
+        return net.minecraft.commands.Commands.hasPermission(HelpCheck.INSTANCE);
+        //#else
+        //$$ return source -> RankBoardConfig.get().helpVisible(source);
+        //#endif
+    }
+
+    //#if MC >= 260400
+    // The server constructs its command tree before RankBoard loads the world configuration.
+    private enum HelpCheck implements net.minecraft.server.permissions.PermissionCheck {
+        INSTANCE;
+
+        @Override
+        public boolean check(net.minecraft.server.permissions.PermissionSet permissions) {
+            return switch (RankBoardConfig.get().helpVisibility) {
+                case ALL -> true;
+                case OP -> permissions.hasPermission(LEVELS[2]);
+                case HIDDEN -> false;
+            };
+        }
+
+        @Override
+        public com.mojang.serialization.MapCodec<HelpCheck> codec() {
+            return com.mojang.serialization.MapCodec.unit(INSTANCE);
+        }
+    }
+    //#endif
+
     static boolean has(CommandSourceStack source, int level) {
         //#if MC >= 12111
         Permission permission = level >= 0 && level < LEVELS.length

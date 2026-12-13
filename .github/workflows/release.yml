@@ -85,7 +85,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build all 12 Fabric & NeoForge JARs
+    name: Build all Fabric & NeoForge JARs
     needs: inspect
     runs-on: ubuntu-latest
     steps:
@@ -126,12 +126,12 @@ jobs:
             tests/java/cn/bamgdam/rankboard/FlightDistanceMathTest.java
           java -cp "$output" cn.bamgdam.rankboard.FlightDistanceMathTest
 
-      - name: Build all 12 JARs
+      - name: Build all JARs
         shell: bash
         env:
           VERSION: ${{ needs.inspect.outputs.version }}
         run: |
-          ./gradlew buildAllVersions --no-daemon --console=plain \
+          ./gradlew buildAllVersions :1.21.1-fabric:commandRegression :26.2-fabric:commandRegression :26.4-fabric:commandRegression --no-daemon --console=plain \
             "-Pmod_version=$VERSION" \
             "-Dorg.gradle.java.installations.paths=$JAVA_HOME_21_X64,$JAVA_HOME_25_X64"
 
@@ -206,7 +206,7 @@ jobs:
           retention-days: 14
 
   publish-github:
-    name: Upload 12 JARs to GitHub Release
+    name: Upload JARs to GitHub Release
     needs: [inspect, build]
     if: ${{ needs.inspect.outputs.destinations == 'all' || needs.inspect.outputs.destinations == 'github' }}
     runs-on: ubuntu-latest
@@ -233,13 +233,18 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - node: 1.21.4-fabric
+          - node: 1.21.1-fabric
             loader: fabric
-            label: 1.21-1.21.4
-            artifact_mc: 1.21-1.21.4
+            label: 1.21-1.21.1
+            artifact_mc: 1.21-1.21.1
             game_versions: |
               1.21
               1.21.1
+          - node: 1.21.4-fabric
+            loader: fabric
+            label: 1.21.2-1.21.4
+            artifact_mc: 1.21.2-1.21.4
+            game_versions: |
               1.21.2
               1.21.3
               1.21.4
@@ -267,12 +272,17 @@ jobs:
               1.21.11
           - node: 26.1.2-fabric
             loader: fabric
-            label: 26.1-26.2
-            artifact_mc: 26.1-26.2
+            label: 26.1-26.1.2
+            artifact_mc: 26.1-26.1.2
             game_versions: |
               26.1
               26.1.1
               26.1.2
+          - node: 26.2-fabric
+            loader: fabric
+            label: 26.2
+            artifact_mc: 26.2
+            game_versions: |
               26.2
           - node: 26.3-fabric
             loader: fabric
@@ -280,13 +290,24 @@ jobs:
             artifact_mc: 26.3
             game_versions: |
               26.3
-          - node: 1.21.4-neoforge
+          - node: 26.4-fabric
+            loader: fabric
+            label: 26.4
+            artifact_mc: 26.4
+            game_versions: |
+              26.4
+          - node: 1.21.1-neoforge
             loader: neoforge
-            label: 1.21-1.21.4
-            artifact_mc: 1.21-1.21.4
+            label: 1.21-1.21.1
+            artifact_mc: 1.21-1.21.1
             game_versions: |
               1.21
               1.21.1
+          - node: 1.21.4-neoforge
+            loader: neoforge
+            label: 1.21.2-1.21.4
+            artifact_mc: 1.21.2-1.21.4
+            game_versions: |
               1.21.2
               1.21.3
               1.21.4
@@ -314,12 +335,17 @@ jobs:
               1.21.11
           - node: 26.1.2-neoforge
             loader: neoforge
-            label: 26.1-26.2
-            artifact_mc: 26.1-26.2
+            label: 26.1-26.1.2
+            artifact_mc: 26.1-26.1.2
             game_versions: |
               26.1
               26.1.1
               26.1.2
+          - node: 26.2-neoforge
+            loader: neoforge
+            label: 26.2
+            artifact_mc: 26.2
+            game_versions: |
               26.2
           - node: 26.3-neoforge
             loader: neoforge
@@ -327,6 +353,12 @@ jobs:
             artifact_mc: 26.3
             game_versions: |
               26.3
+          - node: 26.4-neoforge
+            loader: neoforge
+            label: 26.4
+            artifact_mc: 26.4
+            game_versions: |
+              26.4
     steps:
       - uses: actions/download-artifact@v4
         with:

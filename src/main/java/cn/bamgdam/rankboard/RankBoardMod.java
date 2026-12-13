@@ -2,10 +2,6 @@ package cn.bamgdam.rankboard;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.LiteralMessage;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.LongArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 //#if FABRIC
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -25,9 +21,6 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.commands.CommandBuildContext;
-import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.selector.EntitySelector;
-import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -219,611 +212,10 @@ public final class RankBoardMod implements ModInitializer {
     //$$     CommandBuildContext registryAccess = event.getBuildContext();
     //$$     Commands.CommandSelection environment = event.getCommandSelection();
     //#endif
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("leaderboard")
-                .requires(source -> CommandPermissionCompat.has(source, 0)).executes(context -> menu(context.getSource()));
-        root.then(Commands.literal("help").requires(source -> RankBoardConfig.get().helpVisible(source))
-                .executes(context -> helpGrouped(context.getSource(), "menu"))
-                .then(Commands.literal("player").executes(context -> helpGrouped(context.getSource(), "player")))
-                .then(Commands.literal("scoreboard").executes(context -> helpGrouped(context.getSource(), "scoreboard")))
-                .then(Commands.literal("web").executes(context -> helpGrouped(context.getSource(), "web")))
-                .then(Commands.literal("config").requires(source -> CommandPermissionCompat.has(source, 2))
-                        .executes(context -> helpGrouped(context.getSource(), "config"))
-                        .then(Commands.literal("general").executes(context -> helpGrouped(context.getSource(), "config-general")))
-                        .then(Commands.literal("scoreboard").executes(context -> helpGrouped(context.getSource(), "config-scoreboard")))
-                        .then(Commands.literal("web").executes(context -> helpGrouped(context.getSource(), "config-web"))))
-                .then(Commands.literal("admin").requires(source -> CommandPermissionCompat.has(source, 2))
-                        .executes(context -> helpGrouped(context.getSource(), "admin"))
-                        .then(Commands.literal("players").executes(context -> helpGrouped(context.getSource(), "admin-players")))
-                        .then(Commands.literal("scoreboard").executes(context -> helpGrouped(context.getSource(), "admin-scoreboard")))
-                        .then(Commands.literal("web").executes(context -> helpGrouped(context.getSource(), "admin-web")))
-                        .then(Commands.literal("config").executes(context -> helpGrouped(context.getSource(), "admin-config")))));
-        root.then(Commands.literal("intro")
-                .executes(context -> metricIntroduction(context.getSource())));
-        root.then(Commands.literal("mine")
-                .executes(context -> showMyScores(context.getSource(), -1, "总计"))
-                .then(Commands.literal("all").executes(context -> showMyScores(context.getSource(), -1, "总计")))
-                .then(Commands.literal("day").executes(context -> showMyScores(context.getSource(), 1, "最近一日")))
-                .then(Commands.literal("week").executes(context -> showMyScores(context.getSource(), 7, "最近一周")))
-                .then(Commands.literal("month").executes(context -> showMyScores(context.getSource(), 30, "最近一月"))));
-        root.then(Commands.literal("language")
-                .executes(context -> languageStatus(context.getSource()))
-                .then(Commands.literal("status").executes(context -> languageStatus(context.getSource())))
-                .then(languageDefaultCommand("default"))
-                .then(languageDefaultCommand("global"))
-                .then(Commands.argument("code", StringArgumentType.word())
-                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(RankBoardLanguage.codes(), builder))
-                        .executes(context -> setLanguage(context.getSource(),
-                                StringArgumentType.getString(context, "code").toLowerCase(java.util.Locale.ROOT)))));
-        LiteralArgumentBuilder<CommandSourceStack> export = Commands.literal("export")
-                .requires(source -> CommandPermissionCompat.has(source, 2));
-        for (Period period : Period.values()) {
-            LiteralArgumentBuilder<CommandSourceStack> periodNode = Commands.literal(period.command);
-            for (Metric metric : Metric.values()) {
-                periodNode.then(Commands.literal(metric.command)
-                        .executes(context -> exportRanking(context.getSource(), period, metric)));
-            }
-            export.then(periodNode);
-        }
-        root.then(export);
-        root.then(buildMetricDataCommands());
-        root.then(Commands.literal("carousel")
-                .then(Commands.literal("true").executes(context -> BoardService.setCarousel(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> BoardService.setCarousel(context.getSource(), false)))
-                .then(Commands.literal("on").executes(context -> BoardService.setCarousel(context.getSource(), true)))
-                .then(Commands.literal("off").executes(context -> BoardService.setCarousel(context.getSource(), false)))
-                .then(Commands.literal("status").executes(context -> BoardService.carouselStatus(context.getSource())))
-                .then(Commands.literal("color").requires(source -> CommandPermissionCompat.has(source, 2))
-                        .then(Commands.literal("true").executes(context -> setCarouselColor(context.getSource(), true)))
-                        .then(Commands.literal("false").executes(context -> setCarouselColor(context.getSource(), false)))
-                        .then(Commands.literal("status").executes(context -> setCarouselColorStatus(context.getSource())))));
-        root.then(Commands.literal("webtheme").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("icon").executes(context -> setWebThemeMode(context.getSource(), true)))
-                .then(Commands.literal("blue").executes(context -> setWebThemeMode(context.getSource(), false)))
-                .then(Commands.literal("true").executes(context -> setWebThemeMode(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setWebThemeMode(context.getSource(), false)))
-                .then(Commands.literal("rgb")
-                        .then(Commands.argument("color", StringArgumentType.word())
-                                .executes(context -> setWebThemeRgb(context.getSource(),
-                                        StringArgumentType.getString(context, "color")))))
-                .then(Commands.literal("status").executes(context -> webThemeModeStatus(context.getSource()))));
-        root.then(Commands.literal("webswitch").requires(source -> CommandPermissionCompat.has(source, 2))
-                .executes(context -> webSwitchStatus(context.getSource()))
-                .then(Commands.literal("status").executes(context -> webSwitchStatus(context.getSource())))
-                .then(Commands.literal("list").executes(context -> webSwitchList(context.getSource())))
-                .then(Commands.literal("name")
-                        .then(Commands.argument("name", StringArgumentType.greedyString())
-                                .executes(context -> setConfig(context.getSource(), "web-switcher-name",
-                                        StringArgumentType.getString(context, "name")))))
-                .then(Commands.literal("weight")
-                        .then(Commands.argument("weight", IntegerArgumentType.integer(1, 10000))
-                                .executes(context -> setConfig(context.getSource(), "web-switcher-weight",
-                                        Integer.toString(IntegerArgumentType.getInteger(context, "weight"))))))
-                .then(Commands.literal("add")
-                        .then(Commands.argument("address", StringArgumentType.word())
-                                .executes(context -> modifyWebSwitchPeer(context.getSource(), true,
-                                        StringArgumentType.getString(context, "address")))))
-                .then(Commands.literal("remove")
-                        .then(Commands.argument("address", StringArgumentType.word())
-                                .executes(context -> modifyWebSwitchPeer(context.getSource(), false,
-                                        StringArgumentType.getString(context, "address"))))));
-        root.then(Commands.literal("display")
-                .then(Commands.literal("on").executes(context -> BoardService.enable(context.getSource())))
-                .then(Commands.literal("off").executes(context -> BoardService.disable(context.getSource()))
-                        .then(Commands.argument("player", EntityArgument.player()).requires(source -> CommandPermissionCompat.has(source, 2))
-                                .executes(context -> BoardService.disable(context.getSource(),
-                                        EntityArgument.getPlayer(context, "player")))))
-                .then(buildSelectionCommands(false)));
-        root.then(Commands.literal("namecolor").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("true").executes(context -> setNameColor(context.getSource(), "true")))
-                .then(Commands.literal("false").executes(context -> setNameColor(context.getSource(), "false")))
-                .then(Commands.literal("scoreboard-only").executes(context -> setNameColor(context.getSource(), "scoreboard-only")))
-                .then(Commands.literal("on").executes(context -> setNameColor(context.getSource(), "true")))
-                .then(Commands.literal("off").executes(context -> setNameColor(context.getSource(), "false")))
-                .then(Commands.literal("status").executes(context -> nameColorStatus(context.getSource()))));
-        root.then(Commands.literal("bedrock").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("true").executes(context -> setConfig(context.getSource(),
-                        "bedrock-break-leaderboard-enabled", "true")))
-                .then(Commands.literal("false").executes(context -> setConfig(context.getSource(),
-                        "bedrock-break-leaderboard-enabled", "false")))
-                .then(Commands.literal("status").executes(context -> getConfig(context.getSource(),
-                        "bedrock-break-leaderboard-enabled"))));
-        root.then(buildColorCommands());
-        root.then(buildLabelCommands());
-        root.then(Commands.literal("lookmenu")
-                .then(Commands.literal("true").executes(context -> setLookMenu(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setLookMenu(context.getSource(), false)))
-                .then(Commands.literal("status").executes(context -> lookMenuStatus(context.getSource())))
-                .then(Commands.literal("global").requires(source -> CommandPermissionCompat.has(source, 2))
-                        .then(Commands.literal("true").executes(context -> setGlobalLookMenu(context.getSource(), true)))
-                        .then(Commands.literal("false").executes(context -> setGlobalLookMenu(context.getSource(), false)))
-                        .then(Commands.literal("status").executes(context -> globalLookMenuStatus(context.getSource())))));
-        root.then(Commands.literal("joinmenu")
-                .then(Commands.literal("true").executes(context -> setJoinMenu(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setJoinMenu(context.getSource(), false)))
-                .then(Commands.literal("status").executes(context -> joinMenuStatus(context.getSource()))));
-        LiteralArgumentBuilder<CommandSourceStack> displayFilter = Commands.literal("displayfilter")
-                .requires(source -> CommandPermissionCompat.has(source, 2))
-                .executes(context -> metricToggleMenu(context.getSource()));
-        for (Metric metric : Metric.values()) {
-            displayFilter.then(Commands.literal(metric.command)
-                    .then(Commands.literal("true").executes(context -> setMetricDisplay(context.getSource(), metric, true)))
-                    .then(Commands.literal("false").executes(context -> setMetricDisplay(context.getSource(), metric, false)))
-                    .then(Commands.literal("enable").executes(context -> setMetricDisplay(context.getSource(), metric, true)))
-                    .then(Commands.literal("disable").executes(context -> setMetricDisplay(context.getSource(), metric, false)))
-                    .then(Commands.literal("status").executes(context -> metricDisplayStatus(context.getSource(), metric))));
-        }
-        root.then(displayFilter);
-        root.then(Commands.literal("scoreboard").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("clear").executes(context -> BoardService.clearVanilla(context.getSource())))
-                .then(Commands.literal("cleanup").executes(context -> BoardService.clearForeignScoreboards(context.getSource())))
-                .then(Commands.literal("blocking")
-                        .then(Commands.literal("true").executes(context -> BoardService.setForeignScoreboardBlocking(context.getSource(), true)))
-                        .then(Commands.literal("false").executes(context -> BoardService.setForeignScoreboardBlocking(context.getSource(), false)))
-                        .then(Commands.literal("enable").executes(context -> BoardService.setForeignScoreboardBlocking(context.getSource(), true)))
-                        .then(Commands.literal("disable").executes(context -> BoardService.setForeignScoreboardBlocking(context.getSource(), false)))
-                        .then(Commands.literal("status").executes(context -> BoardService.foreignScoreboardBlockingStatus(context.getSource()))))
-                .then(buildSelectionCommands(true)));
-        root.then(Commands.literal("whitelist").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("true").executes(context -> setWhitelistOnly(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setWhitelistOnly(context.getSource(), false)))
-                .then(Commands.literal("on").executes(context -> setWhitelistOnly(context.getSource(), true)))
-                .then(Commands.literal("off").executes(context -> setWhitelistOnly(context.getSource(), false)))
-                .then(Commands.literal("setup")
-                        .then(Commands.literal("server").executes(context -> configureWhitelistMode(context.getSource(), WhitelistMode.SERVER)))
-                        .then(Commands.literal("mod").executes(context -> configureWhitelistMode(context.getSource(), WhitelistMode.MOD)))
-                        .then(Commands.literal("none").executes(context -> configureWhitelistMode(context.getSource(), WhitelistMode.NONE)))
-                        .then(Commands.literal("later").executes(context -> skipWhitelistDataRead(context.getSource()))))
-                .then(Commands.literal("status").executes(context -> whitelistStatus(context.getSource()))));
-        root.then(Commands.literal("botfilter").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("true").executes(context -> setBotFilter(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setBotFilter(context.getSource(), false)))
-                .then(Commands.literal("on").executes(context -> setBotFilter(context.getSource(), true)))
-                .then(Commands.literal("off").executes(context -> setBotFilter(context.getSource(), false)))
-                .then(Commands.literal("status").executes(context -> botFilterStatus(context.getSource()))));
-        root.then(Commands.literal("customfilter").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("true").executes(context -> setCustomFilter(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setCustomFilter(context.getSource(), false)))
-                .then(Commands.literal("on").executes(context -> setCustomFilter(context.getSource(), true)))
-                .then(Commands.literal("off").executes(context -> setCustomFilter(context.getSource(), false)))
-                .then(Commands.literal("status").executes(context -> customFilterStatus(context.getSource()))));
-        root.then(Commands.literal("onlinefilter").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("true").executes(context -> setOnlineFilter(context.getSource(), true)))
-                .then(Commands.literal("false").executes(context -> setOnlineFilter(context.getSource(), false)))
-                .then(Commands.literal("on").executes(context -> setOnlineFilter(context.getSource(), true)))
-                .then(Commands.literal("off").executes(context -> setOnlineFilter(context.getSource(), false)))
-                .then(Commands.literal("status").executes(context -> onlineFilterStatus(context.getSource()))));
-        root.then(Commands.literal("modwhitelist").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("add")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .executes(context -> modifyModWhitelist(context.getSource(), true,
-                                        StringArgumentType.getString(context, "player")))))
-                .then(Commands.literal("remove")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .executes(context -> modifyModWhitelist(context.getSource(), false,
-                                        StringArgumentType.getString(context, "player")))))
-                .then(Commands.literal("list").executes(context -> listModWhitelist(context.getSource())))
-                .then(Commands.literal("reload").executes(context -> reloadModWhitelist(context.getSource()))));
-        root.then(Commands.literal("recipients").requires(source -> CommandPermissionCompat.has(source, 2))
-                .executes(context -> recipientFilterStatus(context.getSource()))
-                .then(Commands.literal("status").executes(context -> recipientFilterStatus(context.getSource())))
-                .then(Commands.literal("fake-only").executes(context -> setRecipientFilter(context.getSource(), "fake-only")))
-                .then(Commands.literal("false").executes(context -> setRecipientFilter(context.getSource(), "false")))
-                .then(Commands.literal("whitelist").executes(context -> setRecipientFilter(context.getSource(), "whitelist")))
-                .then(Commands.literal("blacklist").executes(context -> setRecipientFilter(context.getSource(), "blacklist"))));
-        root.then(Commands.literal("lookup").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("whitelist").executes(context -> MojangNameLookup.lookupWhitelist(context.getSource())))
-                .then(Commands.argument("uuid", StringArgumentType.word())
-                        .executes(context -> MojangNameLookup.lookupOne(context.getSource(),
-                                StringArgumentType.getString(context, "uuid")))));
-        root.then(Commands.literal("cache").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("status").executes(context -> cacheStatus(context.getSource())))
-                .then(Commands.literal("reload").executes(context -> reloadCache(context.getSource())))
-                .then(cacheCompareCommands())
-                .then(Commands.literal("threads")
-                        .executes(context -> cacheThreadsStatus(context.getSource()))
-                        .then(Commands.literal("status").executes(context -> cacheThreadsStatus(context.getSource())))
-                        .then(Commands.argument("count", IntegerArgumentType.integer(0, 256))
-                                .executes(context -> setCacheThreads(context.getSource(),
-                                        IntegerArgumentType.getInteger(context, "count"))))));
-        root.then(Commands.literal("ratelimit").requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("clear").executes(context -> clearRateLimits(context.getSource()))));
-        root.then(Commands.literal("config").requires(source -> CommandPermissionCompat.has(source, 2))
-                .executes(context -> listConfig(context.getSource()))
-                .then(Commands.literal("list").executes(context -> listConfig(context.getSource())))
-                .then(Commands.literal("reload").executes(context -> reloadConfig(context.getSource())))
-                .then(Commands.literal("get")
-                        .then(Commands.argument("key", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        RankBoardConfig.optionKeys(), builder))
-                                .executes(context -> getConfig(context.getSource(),
-                                        StringArgumentType.getString(context, "key")))))
-                .then(Commands.literal("set")
-                        .then(Commands.argument("key", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        RankBoardConfig.optionKeys(), builder))
-                                .then(Commands.argument("value", StringArgumentType.greedyString())
-                                        .executes(context -> setConfig(context.getSource(),
-                                                StringArgumentType.getString(context, "key"),
-                                                StringArgumentType.getString(context, "value")))))));
-        for (Period period : Period.values()) {
-            LiteralArgumentBuilder<CommandSourceStack> periodNode = Commands.literal(period.command);
-            for (Metric metric : Metric.values()) {
-                periodNode.then(Commands.literal(metric.command)
-                        .executes(context -> show(context.getSource(), period, metric, 10))
-                        .then(Commands.argument("limit", IntegerArgumentType.integer(1, 50))
-                                .executes(context -> show(context.getSource(), period, metric, IntegerArgumentType.getInteger(context, "limit")))));
-            }
-            root.then(periodNode);
-        }
-        dispatcher.register(root);
+        RankBoardCommands.register(dispatcher, this);
     }
 
-    private LiteralArgumentBuilder<CommandSourceStack> buildSelectionCommands(boolean vanilla) {
-        LiteralArgumentBuilder<CommandSourceStack> periods = Commands.literal("show");
-        for (Period period : Period.values()) {
-            LiteralArgumentBuilder<CommandSourceStack> periodNode = Commands.literal(period.command);
-            for (Metric metric : Metric.values()) {
-                LiteralArgumentBuilder<CommandSourceStack> metricNode = Commands.literal(metric.command)
-                        .executes(context -> vanilla
-                                ? BoardService.writeVanilla(context.getSource(), period, metric)
-                                : BoardService.enable(context.getSource(), period, metric));
-                if (!vanilla) {
-                    metricNode.then(Commands.argument("player", EntityArgument.player())
-                            .requires(source -> CommandPermissionCompat.has(source, 2))
-                            .executes(context -> BoardService.enable(context.getSource(),
-                                    EntityArgument.getPlayer(context, "player"), period, metric)));
-                }
-                periodNode.then(metricNode);
-            }
-            periods.then(periodNode);
-        }
-        return periods;
-    }
-
-    private LiteralArgumentBuilder<CommandSourceStack> buildColorCommands() {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("color")
-                .requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("list").executes(context -> listMetricColors(context.getSource())));
-        LiteralArgumentBuilder<CommandSourceStack> reset = Commands.literal("reset")
-                .then(Commands.literal("all").executes(context -> resetAllMetricColors(context.getSource())));
-        for (Metric metric : Metric.values()) {
-            root.then(Commands.literal(metric.command)
-                    .executes(context -> showColorPresets(context.getSource(), metric))
-                    .then(Commands.argument("value", StringArgumentType.word())
-                            .suggests((context, builder) -> suggestColorPresets(builder))
-                            .executes(context -> setMetricColor(context.getSource(), metric,
-                                    StringArgumentType.getString(context, "value")))));
-            reset.then(Commands.literal(metric.command)
-                    .executes(context -> resetMetricColor(context.getSource(), metric)));
-        }
-        return root.then(reset);
-    }
-
-    private LiteralArgumentBuilder<CommandSourceStack> buildLabelCommands() {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("label")
-                .requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.literal("list").executes(context -> listMetricLabels(context.getSource())));
-        LiteralArgumentBuilder<CommandSourceStack> reset = Commands.literal("reset")
-                .then(Commands.literal("all").executes(context -> resetAllMetricLabels(context.getSource())));
-        for (Metric metric : Metric.values()) {
-            root.then(Commands.literal(metric.command)
-                    .executes(context -> showMetricLabel(context.getSource(), metric))
-                    .then(Commands.argument("name", StringArgumentType.greedyString())
-                            .executes(context -> setMetricLabel(context.getSource(), metric,
-                                    StringArgumentType.getString(context, "name")))));
-            reset.then(Commands.literal(metric.command)
-                    .executes(context -> resetMetricLabel(context.getSource(), metric)));
-        }
-        return root.then(reset);
-    }
-
-    private int helpGrouped(CommandSourceStack source, String group) {
-        boolean op = CommandPermissionCompat.has(source, 2);
-        if (group.equals("menu")) {
-            Component line = clickable("[" + localized(source, "help.player") + "]", ChatFormatting.AQUA, "/leaderboard help player", localized(source, "help.tooltip.player"))
-                    .copy().append(Component.literal(" "))
-                    .append(clickable("[" + localized(source, "help.scoreboard") + "]", ChatFormatting.YELLOW, "/leaderboard help scoreboard", localized(source, "help.tooltip.scoreboard")))
-                    .append(Component.literal(" "))
-                    .append(clickable("[" + localized(source, "help.web") + "]", ChatFormatting.GREEN, "/leaderboard help web", localized(source, "help.tooltip.web")));
-            if (op) line = line.copy().append(Component.literal(" "))
-                    .append(clickable("[" + localized(source, "help.admin") + "]", ChatFormatting.RED, "/leaderboard help admin", localized(source, "help.tooltip.admin")));
-            Component menuLine = line;
-            source.sendSuccess(() -> menuLine, false);
-            sendLanguageHelp(source);
-            if (op) source.sendSuccess(() -> whitelistSetupButtons(source, "whitelist.heading"), false);
-            return 1;
-        }
-        source.sendSuccess(() -> clickable("[" + localized(source, "help.back") + "]", ChatFormatting.GRAY,
-                "/leaderboard help", localized(source, "help.tooltip.back")), false);
-        switch (group) {
-            case "player" -> {
-                source.sendSuccess(() -> Component.literal(localized(source, "menu.join_compact")
-                        + "：" + localized(source, "join.simple_help")), false);
-                helpCommand(source, "/leaderboard language <zh|en|status>", "/leaderboard language ",
-                        "选择聊天提示语言 / Choose Chinese or English chat prompts");
-                if (op) helpCommand(source, "/leaderboard language default <语言>", "/leaderboard language default ",
-                        "OP 设置全服默认聊天语言；会更新在线和已记录玩家");
-                helpCommand(source, "/leaderboard", "/leaderboard", "打开排行榜菜单");
-                helpCommand(source, "/leaderboard mine", "/leaderboard mine", "查询所有个人统计并显示总览");
-                helpCommand(source, "/leaderboard intro", "/leaderboard intro", "介绍所有可用榜单");
-                helpCommand(source, "/leaderboard mine <all|day|week|month>", "/leaderboard mine ", "查询指定周期的个人统计");
-                helpCommand(source, "/leaderboard <周期> <榜单> [数量]", "/leaderboard all playtime ", "查看排行榜");
-                helpCommand(source, "/leaderboard carousel true|false|status", "/leaderboard carousel ", "控制榜单轮播");
-                helpCommand(source, "/leaderboard lookmenu true|false|status", "/leaderboard lookmenu ", "关闭或开启自己的抬头蹲起菜单");
-                helpCommand(source, "/leaderboard joinmenu true|false|status", "/leaderboard joinmenu ", "关闭或开启自己的进服排行榜菜单");
-            }
-            case "scoreboard" -> {
-                helpCommand(source, "/leaderboard display show <周期> <榜单>", "/leaderboard display show ", "显示个人单榜计分板");
-                helpCommand(source, "/leaderboard display on", "/leaderboard display on", "恢复关闭前的个人计分板");
-                helpCommand(source, "/leaderboard display off", "/leaderboard display off", "关闭个人计分板");
-                helpCommand(source, "/leaderboard mine", "/leaderboard mine", "显示个人所有榜单总览");
-                if (op) {
-                    source.sendSuccess(() -> Component.literal("=== " + localized(source, "help.scoreboard_metrics") + " ===")
-                            .withStyle(ChatFormatting.GRAY), false);
-                    helpCommand(source, "/leaderboard displayfilter", "/leaderboard displayfilter",
-                            "添加或者减少榜单");
-                    helpCommand(source, "/leaderboard displayfilter <榜单> <true|false|status>",
-                            "/leaderboard displayfilter ", "按榜单直接设置显示状态");
-                    helpCommand(source, "/leaderboard color <榜单> [颜色名|#RRGGBB]", "/leaderboard color ",
-                            "设置指定榜单颜色；支持 16 色预选或 RGB");
-                    helpCommand(source, "/leaderboard color list", "/leaderboard color list",
-                            "列出所有榜单的名称、标识和当前颜色");
-                    helpCommand(source, "/leaderboard color reset <榜单|all>", "/leaderboard color reset ",
-                            "恢复指定榜单或全部榜单默认颜色");
-                    helpCommand(source, "/leaderboard label <榜单> <名称>", "/leaderboard label ",
-                            "设置指定榜单显示名称；同步游戏和网页");
-                    helpCommand(source, "/leaderboard label list|reset <榜单|all>", "/leaderboard label ",
-                            "查看或恢复榜单显示名称");
-                    helpCommand(source, "/leaderboard scoreboard cleanup", "/leaderboard scoreboard cleanup", "清理其他模组计分板");
-                    helpCommand(source, "/leaderboard scoreboard blocking <true|false|status>",
-                            "/leaderboard scoreboard blocking ", "设置其他模组计分板自动屏蔽");
-                    helpCommand(source, "/leaderboard carousel color <true|false|status>",
-                            "/leaderboard carousel color ", "OP 设置轮播标题是否跟随榜单颜色");
-                }
-            }
-            case "web" -> {
-                if (RankBoardConfig.get().websiteButtonEnabled && WebDashboard.isEnabled()) {
-                    source.sendSuccess(() -> websiteButton(source), false);
-                }
-                if (op) helpCommand(source, "/leaderboard config set web-enabled <true|false>",
-                        "/leaderboard config set web-enabled ", "开启或关闭网页服务；游戏内修改立即生效，手动编辑后执行配置重载");
-                helpCommand(source, "/leaderboard config set web-public-address <地址|auto>",
-                        "/leaderboard config set web-public-address ", "设置网站按钮地址，默认 127.0.0.1:8765");
-                helpCommand(source, "/leaderboard config set website-button-enabled <true|false>",
-                        "/leaderboard config set website-button-enabled ", "显示或隐藏菜单和帮助中的网站按钮");
-                if (op) helpCommand(source, "/leaderboard webtheme <icon|blue|rgb #RRGGBB|true|false|status>",
-                        "/leaderboard webtheme ", "选择图标自动取色或默认蓝色网页主题");
-                if (op) helpCommand(source, "/leaderboard webswitch <name|weight|add|remove|list|status>",
-                        "/leaderboard webswitch ", "设置左上角服务器切换按钮名称、排序权重和其他网页地址");
-                if (op) helpCommand(source, "/leaderboard config set web-switcher-op-hint-enabled <true|false>",
-                        "/leaderboard config set web-switcher-op-hint-enabled ", "开关 OP 进服时的服务器切换名称提醒");
-                if (op) helpCommand(source, "/leaderboard config set web-port-fallback-enabled <true|false>",
-                        "/leaderboard config set web-port-fallback-enabled ", "端口被占用时启用共享网页端口中继，关闭后第二个服务器不会启动网页");
-                helpCommand(source, "/leaderboard config list|get|set|reload", "/leaderboard config ", "查看或修改配置");
-                helpCommand(source, "/leaderboard ratelimit clear", "/leaderboard ratelimit clear", "清除网页限流");
-                if (op) helpCommand(source, "/leaderboard cache compare [玩家]", "/leaderboard cache compare ",
-                        "重新读取榜单数据并对比；可预览差异，确认后仅更新 RankBoard 缓存");
-                source.sendSuccess(() -> Component.literal(
-                        "配置文件：config/rankboard/rankboard-web.properties"), false);
-            }
-            case "admin" -> {
-                if (!op) return 0;
-                Component modules = clickable("[" + localized(source, "help.admin_players") + "]", ChatFormatting.AQUA,
-                                "/leaderboard help admin players", localized(source, "help.tooltip.admin_players"))
-                        .copy().append(Component.literal(" "))
-                        .append(clickable("[" + localized(source, "help.admin_scoreboard") + "]", ChatFormatting.YELLOW,
-                                "/leaderboard help admin scoreboard", localized(source, "help.tooltip.admin_scoreboard")))
-                        .append(Component.literal(" "))
-                        .append(clickable("[" + localized(source, "help.admin_web") + "]", ChatFormatting.GREEN,
-                                "/leaderboard help admin web", localized(source, "help.tooltip.admin_web")))
-                        .append(Component.literal(" "))
-                        .append(clickable("[" + localized(source, "help.admin_config") + "]", ChatFormatting.LIGHT_PURPLE,
-                                "/leaderboard help admin config", localized(source, "help.tooltip.admin_config")));
-                source.sendSuccess(() -> modules, false);
-            }
-            case "admin-players" -> {
-                if (!op) return 0;
-                helpCommand(source, "/leaderboard data <set|add|get|reset> <玩家> <榜单> [数值]",
-                        "/leaderboard data ", "测试榜单数值；只覆盖 RankBoard 显示，不修改原版统计，reset 可恢复");
-                helpCommand(source, "/leaderboard whitelist <true|false|status>", "/leaderboard whitelist ", "控制服务器白名单筛选");
-                helpCommand(source, "/leaderboard whitelist setup <server|mod|none>", "/leaderboard whitelist setup ",
-                        "首次安装时选择服务器白名单、模组白名单或无白名单；随后可选择是否读取榜单数据");
-                source.sendSuccess(() -> whitelistSetupButtons(source, "whitelist.heading"), false);
-                helpCommand(source, "/leaderboard modwhitelist <add|remove|list|reload>", "/leaderboard modwhitelist ", "管理模组自带白名单");
-                helpCommand(source, "/leaderboard recipients <fake-only|false|whitelist|blacklist|status>", "/leaderboard recipients ", "控制哪些在线玩家接收个人榜单数据；白名单和黑名单复用模组名单");
-                helpCommand(source, "/leaderboard botfilter <true|false|status>", "/leaderboard botfilter ", "筛选 bot_ 前缀玩家；立即生效");
-                helpCommand(source, "/leaderboard customfilter <true|false|status>", "/leaderboard customfilter ", "筛选无法识别身份的历史玩家；立即生效");
-                helpCommand(source, "/leaderboard onlinefilter <true|false|status>", "/leaderboard onlinefilter ", "只显示在线玩家；立即生效");
-                helpCommand(source, "/leaderboard lookup <uuid|whitelist>", "/leaderboard lookup ", "查询 Mojang 玩家名或批量补全白名单名称");
-            }
-            case "admin-scoreboard" -> {
-                if (!op) return 0;
-                helpCommand(source, "/leaderboard scoreboard show <周期> <榜单>", "/leaderboard scoreboard show ", "显示全服共享原版侧边栏；不会改变玩家名字颜色");
-                helpCommand(source, "/leaderboard scoreboard clear", "/leaderboard scoreboard clear", "关闭 RankBoard 全服共享侧边栏");
-                helpCommand(source, "/leaderboard scoreboard cleanup", "/leaderboard scoreboard cleanup", "检测并关闭当前其他模组计分板显示槽");
-                helpCommand(source, "/leaderboard scoreboard blocking <true|false|status>",
-                        "/leaderboard scoreboard blocking ", "屏蔽其他模组计分板");
-                helpCommand(source, "/leaderboard namecolor <true|false|scoreboard-only|status>", "/leaderboard namecolor ",
-                        "设置全服名字颜色：全部位置、全部关闭或仅排行榜；立即生效");
-                helpCommand(source, "/leaderboard lookmenu global <true|false|status>", "/leaderboard lookmenu global ", "OP 控制全服抬头蹲起菜单");
-            }
-            case "admin-web" -> {
-                if (!op) return 0;
-                if (RankBoardConfig.get().websiteButtonEnabled && WebDashboard.isEnabled()) {
-                    source.sendSuccess(() -> websiteButton(source), false);
-                }
-                helpCommand(source, "/leaderboard config set web-enabled <true|false>",
-                        "/leaderboard config set web-enabled ", "开启或关闭网页服务；游戏内修改立即生效，手动编辑后执行配置重载");
-                helpCommand(source, "/leaderboard config set web-public-address <地址|auto>",
-                        "/leaderboard config set web-public-address ", "设置网站按钮地址；重启网页服务后仍保留");
-                helpCommand(source, "/leaderboard config set website-button-enabled <true|false>",
-                        "/leaderboard config set website-button-enabled ", "显示或隐藏菜单和帮助中的网站按钮");
-                helpCommand(source, "/leaderboard webtheme <icon|blue|rgb #RRGGBB|true|false|status>",
-                        "/leaderboard webtheme ", "选择图标自动取色或默认蓝色网页主题");
-                helpCommand(source, "/leaderboard webswitch <name|weight|add|remove|list|status>",
-                        "/leaderboard webswitch ", "管理网页服务器切换列表；权重越小越靠前，1 最先显示");
-                helpCommand(source, "/leaderboard config set web-switcher-op-hint-enabled <true|false>",
-                        "/leaderboard config set web-switcher-op-hint-enabled ", "开关 OP 进服时的服务器切换名称提醒");
-                helpCommand(source, "/leaderboard config set web-port-fallback-enabled <true|false>",
-                        "/leaderboard config set web-port-fallback-enabled ", "端口被占用时启用共享网页端口中继，关闭后第二个服务器不会启动网页");
-                helpCommand(source, "/leaderboard ratelimit clear", "/leaderboard ratelimit clear", "立即清除全部网页限流记录");
-                helpCommand(source, "/leaderboard cache <status|reload>", "/leaderboard cache ",
-                        "查看缓存状态；仅首次安装或缓存无效时自动扫描，reload 手动重新读取统计文件");
-                helpCommand(source, "/leaderboard export <all|daily|weekly|monthly|yearly> <榜单>",
-                        "/leaderboard export all playtime", "导出当前服务器筛选后的排行榜为 Excel 可打开的 CSV 表格");
-                helpCommand(source, "/leaderboard cache threads <0-256|status>", "/leaderboard cache threads ",
-                        "设置或查看历史扫描线程；0 自动，最多使用 50% 逻辑处理器；下次 cache reload 时生效");
-                helpCommand(source, "/leaderboard config set avatar-cache-enabled <true|false>",
-                        "/leaderboard config set avatar-cache-enabled ", "开关玩家头像缓存；重新进服时生效");
-            }
-            case "admin-config" -> {
-                if (!op) return 0;
-                helpCommand(source, "/leaderboard config set join-message-mode <simple|detailed>",
-                        "/leaderboard config set join-message-mode ", localized(source, "join.mode_help"));
-                helpCommand(source, "/leaderboard bedrock <true|false|status>", "/leaderboard bedrock ",
-                        "开关破基岩榜；默认关闭，启用后记录周围 5 格内消失的基岩");
-                helpCommand(source, "/leaderboard config list", "/leaderboard config list", "列出全部配置、当前值和所属文件");
-                helpCommand(source, "/leaderboard config get <配置项>", "/leaderboard config get ", "查看配置当前值、用途与生效方式");
-                helpCommand(source, "/leaderboard config set <配置项> <值>", "/leaderboard config set ", "修改并保存配置；网页项会重启网页服务");
-                helpCommand(source, "/leaderboard config reload", "/leaderboard config reload", "重新读取主配置和网页配置并立即应用");
-                source.sendSuccess(() -> clickable("[" + localized(source, "help.open_config") + "]", ChatFormatting.LIGHT_PURPLE,
-                        "/leaderboard help config", localized(source, "help.tooltip.config")), false);
-            }
-            case "config" -> {
-                if (!op) return 0;
-                Component modules = clickable("[" + localized(source, "help.config_general") + "]", ChatFormatting.GOLD,
-                                "/leaderboard help config general", localized(source, "help.tooltip.config_general"))
-                        .copy().append(Component.literal(" "))
-                        .append(clickable("[" + localized(source, "help.config_scoreboard") + "]", ChatFormatting.YELLOW,
-                                "/leaderboard help config scoreboard", localized(source, "help.tooltip.config_scoreboard")))
-                        .append(Component.literal(" "))
-                        .append(clickable("[" + localized(source, "help.config_web") + "]", ChatFormatting.AQUA,
-                                "/leaderboard help config web", localized(source, "help.tooltip.config_web")));
-                source.sendSuccess(() -> modules, false);
-                helpCommand(source, "/leaderboard config list", "/leaderboard config list", "列出所有配置当前值");
-                helpCommand(source, "/leaderboard config get <配置项>", "/leaderboard config get ", "查看单项当前值和用途");
-                helpCommand(source, "/leaderboard config reload", "/leaderboard config reload", "重新读取配置并重启网页服务");
-                helpCommand(source, "/leaderboard cache reload", "/leaderboard cache reload", "重新扫描历史统计并应用缓存相关修改");
-            }
-            case "config-general" -> {
-                if (!op) return 0;
-                configHelpHeader(source);
-                configHelp(source, "welcome-enabled");
-                configHelp(source, "welcome-name");
-                configHelp(source, "default-language");
-                configHelp(source, "join-menu-enabled");
-                configHelp(source, "join-message-mode");
-                configHelp(source, "join-web-hint-enabled");
-                configHelp(source, "website-button-enabled");
-                configHelp(source, "web-public-address");
-                configHelp(source, "help-visibility");
-                configHelp(source, "mod-whitelist-enabled");
-                configHelp(source, "scoreboard-recipient-filter");
-                configHelp(source, "avatar-cache-enabled");
-                configHelp(source, "avatar-cache-days");
-            }
-            case "config-scoreboard" -> {
-                if (!op) return 0;
-                configHelpHeader(source);
-                configHelp(source, "foreign-scoreboard-blocking-mode");
-                configHelp(source, "restore-scoreboard-on-join");
-                configHelp(source, "look-up-sneak-menu-enabled");
-                configHelp(source, "carousel-enabled");
-                configHelp(source, "carousel-interval-seconds");
-                configHelp(source, "carousel-color-follow-metric");
-                configHelp(source, "client-scoreboard-show-zero");
-                configHelp(source, "scoreboard-switch-message-enabled");
-                configHelp(source, "scoreboard-name-color-enabled");
-                configHelp(source, "player-name-color-render-mode");
-                for (Metric metric : Metric.values()) configHelp(source, "metric-label-" + metric.command);
-                for (Metric metric : Metric.values()) configHelp(source, "metric-color-" + metric.command);
-                configHelp(source, "scoreboard-title-color-enabled");
-                configHelp(source, "scoreboard-live-update-enabled");
-                configHelp(source, "scoreboard-live-update-window-seconds");
-                configHelp(source, "scoreboard-live-update-threshold");
-                configHelp(source, "scoreboard-live-update-throttle-seconds");
-                configHelp(source, "history-files-per-second");
-                configHelp(source, "history-scan-threads");
-            }
-            case "config-web" -> {
-                if (!op) return 0;
-                configHelpHeader(source);
-                configHelp(source, "web-enabled");
-                configHelp(source, "host");
-                 configHelp(source, "port");
-                 configHelp(source, "web-port-fallback-enabled");
-                 configHelp(source, "server-name");
-                 configHelp(source, "web-default-language");
-                 configHelp(source, "web-switcher-name");
-                 configHelp(source, "web-switcher-weight");
-                 configHelp(source, "web-switcher-peers");
-                 configHelp(source, "web-switcher-op-hint-enabled");
-                configHelp(source, "website-icon");
-                configHelp(source, "web-data-requests-per-second");
-                configHelp(source, "web-icon-request-interval-seconds");
-                configHelp(source, "web-ranking-refresh-interval-seconds");
-                configHelp(source, "web-theme-follow-icon");
-                configHelp(source, "web-theme-base");
-                configHelp(source, "web-theme-background");
-                configHelp(source, "web-theme-surface");
-                configHelp(source, "web-theme-primary");
-                configHelp(source, "web-theme-secondary");
-                configHelp(source, "web-theme-text");
-                configHelp(source, "web-theme-muted");
-                configHelp(source, "web-theme-border");
-                configHelp(source, "web-theme-success");
-                configHelp(source, "web-theme-danger");
-            }
-        }
-        return 1;
-    }
-
-    private LiteralArgumentBuilder<CommandSourceStack> buildMetricDataCommands() {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("data")
-                .requires(source -> CommandPermissionCompat.has(source, 2));
-        root.then(playerMetricCommand("get", false, false));
-        root.then(playerMetricCommand("set", true, false));
-        root.then(playerMetricCommand("add", true, true));
-        LiteralArgumentBuilder<CommandSourceStack> reset = Commands.literal("reset");
-        com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, EntitySelector> resetPlayer =
-                Commands.argument("player", EntityArgument.player());
-        for (Metric metric : Metric.values()) {
-            resetPlayer.then(Commands.literal(metric.command)
-                    .executes(context -> resetMetricData(context.getSource(),
-                            EntityArgument.getPlayer(context, "player"), metric)));
-        }
-        resetPlayer.then(Commands.literal("all")
-                .executes(context -> resetAllMetricData(context.getSource(),
-                        EntityArgument.getPlayer(context, "player"))));
-        reset.then(resetPlayer);
-        root.then(reset);
-        return root;
-    }
-
-    private LiteralArgumentBuilder<CommandSourceStack> playerMetricCommand(String operation,
-                                                                             boolean takesValue,
-                                                                             boolean add) {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(operation);
-        com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, EntitySelector> playerNode =
-                Commands.argument("player", EntityArgument.player());
-        for (Metric metric : Metric.values()) {
-            LiteralArgumentBuilder<CommandSourceStack> metricNode = Commands.literal(metric.command);
-            if (takesValue) {
-                metricNode.then(Commands.argument("value", LongArgumentType.longArg(0L))
-                        .executes(context -> setMetricData(context.getSource(),
-                                EntityArgument.getPlayer(context, "player"), metric,
-                                LongArgumentType.getLong(context, "value"), add)));
-            } else {
-                metricNode.executes(context -> getMetricData(context.getSource(),
-                        EntityArgument.getPlayer(context, "player"), metric));
-            }
-            playerNode.then(metricNode);
-        }
-        root.then(playerNode);
-        return root;
-    }
-
-    private int getMetricData(CommandSourceStack source, ServerPlayer player, Metric metric) {
+    int getMetricData(CommandSourceStack source, ServerPlayer player, Metric metric) {
         LeaderboardState state = LeaderboardState.get(source.getServer());
         long value = state.applyCustomMetrics(StatReader.fromPlayer(player, metric)).value(metric);
         source.sendSuccess(() -> Component.literal(localized(source, "data.get", player.getName().getString(),
@@ -832,7 +224,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int setMetricData(CommandSourceStack source, ServerPlayer player, Metric metric,
+    int setMetricData(CommandSourceStack source, ServerPlayer player, Metric metric,
                               long input, boolean add) {
         LeaderboardState state = LeaderboardState.get(source.getServer());
         long value = input;
@@ -853,7 +245,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int resetMetricData(CommandSourceStack source, ServerPlayer player, Metric metric) {
+    int resetMetricData(CommandSourceStack source, ServerPlayer player, Metric metric) {
         boolean removed = LeaderboardState.get(source.getServer()).clearMetricOverride(player.getUUID(), metric);
         BoardService.refreshAll(source.getServer());
         WebDashboard.invalidateRankings();
@@ -864,7 +256,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int resetAllMetricData(CommandSourceStack source, ServerPlayer player) {
+    int resetAllMetricData(CommandSourceStack source, ServerPlayer player) {
         int removed = LeaderboardState.get(source.getServer()).clearMetricOverrides(player.getUUID());
         BoardService.refreshAll(source.getServer());
         WebDashboard.invalidateRankings();
@@ -874,41 +266,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private static void helpCommand(CommandSourceStack source, String label, String suggestion, String description) {
-        if (source.getEntity() instanceof ServerPlayer player) description = RankBoardLanguage.help(player, description);
-        String clickHint = source.getEntity() instanceof ServerPlayer player
-                ? RankBoardLanguage.text(player, "help.click_to_fill") : "点击填入指令栏";
-        String visibleLabel = commandSyntax(source, label);
-        String visibleSuggestion = commandSyntax(source, suggestion);
-        Component command = Component.literal(visibleLabel).setStyle(TextCompat.suggest(
-                Style.EMPTY.withColor(ChatFormatting.WHITE), visibleSuggestion, Component.literal(clickHint)));
-        Component annotation = Component.literal(" - " + description).setStyle(TextCompat.suggest(
-                Style.EMPTY.withColor(ChatFormatting.GRAY), visibleSuggestion, Component.literal(clickHint)));
-        Component line = command.copy().append(annotation);
-        source.sendSuccess(() -> line, false);
-    }
-
-    private static void configHelpHeader(CommandSourceStack source) {
-        source.sendSuccess(() -> clickable("[" + localized(source, "help.back_config") + "]", ChatFormatting.GRAY,
-                "/leaderboard help config", localized(source, "help.tooltip.config")), false);
-    }
-
-    private static void configHelp(CommandSourceStack source, String key) {
-        String effect = switch (key) {
-            case "history-files-per-second", "history-scan-threads", "mod-whitelist-enabled" ->
-                    "；不会自动读取统计文件，需执行 /leaderboard cache reload";
-            case "host", "port", "server-name", "website-icon", "web-data-requests-per-second",
-                    "web-icon-request-interval-seconds", "web-ranking-refresh-interval-seconds",
-                    "web-switcher-name", "web-switcher-weight", "web-switcher-peers",
-                    "web-switcher-op-hint-enabled", "web-port-fallback-enabled", "web-enabled" ->
-                    "；修改后执行 /leaderboard config reload";
-            default -> "；写入后立即生效";
-        };
-        helpCommand(source, "/leaderboard config set " + key + " <值>",
-                "/leaderboard config set " + key + " ", RankBoardConfig.description(key) + effect);
-    }
-
-    private int menu(CommandSourceStack source) {
+    int menu(CommandSourceStack source) {
         if (RankBoardConfig.get().simpleJoinMessages && source.getEntity() instanceof ServerPlayer player
                 && CommandPermissionCompat.has(source, 2)) sendLanguagePrompt(player);
         boolean boardEnabled = false;
@@ -975,7 +333,7 @@ public final class RankBoardMod implements ModInitializer {
         source.sendSuccess(() -> Component.literal(localized(source, "menu.hint"))
                 .withStyle(ChatFormatting.GRAY), false);
         BoardService.sendForeignScoreboardPrompt(source);
-        sendWhitelistSetupPrompt(source);
+        WhitelistGuide.firstSetup(source);
         return 1;
     }
 
@@ -999,7 +357,7 @@ public final class RankBoardMod implements ModInitializer {
         return visible;
     }
 
-    private int metricIntroduction(CommandSourceStack source) {
+    int metricIntroduction(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("=== " + localized(source, "menu.intro") + " ===")
                 .withStyle(ChatFormatting.GOLD), false);
         for (Metric metric : Metric.values()) {
@@ -1014,7 +372,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int showMyScores(CommandSourceStack source, int days, String label) {
+    int showMyScores(CommandSourceStack source, int days, String label) {
         try {
             ServerPlayer player = source.getPlayerOrException();
             Period selectedPeriod = days < 0 ? Period.ALL
@@ -1052,7 +410,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int listConfig(CommandSourceStack source) {
+    int listConfig(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("=== RankBoard 配置 ===").withStyle(ChatFormatting.GOLD), false);
         for (String key : RankBoardConfig.optionKeys()) {
             String value = RankBoardConfig.value(key);
@@ -1065,7 +423,7 @@ public final class RankBoardMod implements ModInitializer {
         return RankBoardConfig.optionKeys().size();
     }
 
-    private int getConfig(CommandSourceStack source, String key) {
+    int getConfig(CommandSourceStack source, String key) {
         if (!RankBoardConfig.isKnownOption(key)) {
             source.sendFailure(Component.literal("未知配置项：" + key));
             return 0;
@@ -1077,7 +435,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int setCarouselColor(CommandSourceStack source, boolean followMetric) {
+    int setCarouselColor(CommandSourceStack source, boolean followMetric) {
         try {
             String value = RankBoardConfig.set(source.getServer(), "carousel-color-follow-metric",
                     Boolean.toString(followMetric));
@@ -1091,7 +449,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int setCarouselColorStatus(CommandSourceStack source) {
+    int setCarouselColorStatus(CommandSourceStack source) {
         boolean followMetric = RankBoardConfig.get().carouselColorFollowMetric;
         source.sendSuccess(() -> Component.literal("轮播标题颜色："
                 + (followMetric ? "跟随当前榜单颜色" : "固定青色")
@@ -1099,7 +457,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int setWebThemeMode(CommandSourceStack source, boolean followIcon) {
+    int setWebThemeMode(CommandSourceStack source, boolean followIcon) {
         try {
             RankBoardConfig.set(source.getServer(), "web-theme-follow-icon", Boolean.toString(followIcon));
             if (!followIcon) RankBoardConfig.set(source.getServer(), "web-theme-base", "auto");
@@ -1114,7 +472,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int setWebThemeRgb(CommandSourceStack source, String color) {
+    int setWebThemeRgb(CommandSourceStack source, String color) {
         try {
             String normalized = RankBoardConfig.set(source.getServer(), "web-theme-base", color);
             RankBoardConfig.set(source.getServer(), "web-theme-follow-icon", "false");
@@ -1129,7 +487,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int webThemeModeStatus(CommandSourceStack source) {
+    int webThemeModeStatus(CommandSourceStack source) {
         boolean followIcon = Boolean.parseBoolean(RankBoardConfig.value("web-theme-follow-icon"));
         String base = RankBoardConfig.value("web-theme-base");
         String mode = followIcon ? "读取服务器图标颜色" : (base.equalsIgnoreCase("auto") ? "默认蓝色系" : "RGB 色系 " + base);
@@ -1138,7 +496,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int modifyWebSwitchPeer(CommandSourceStack source, boolean add, String address) {
+    int modifyWebSwitchPeer(CommandSourceStack source, boolean add, String address) {
         java.util.LinkedHashSet<String> peers = new java.util.LinkedHashSet<>();
         String configured = RankBoardConfig.value("web-switcher-peers");
         if (!configured.isBlank()) {
@@ -1152,7 +510,7 @@ public final class RankBoardMod implements ModInitializer {
         return setConfig(source, "web-switcher-peers", String.join(",", peers));
     }
 
-    private int webSwitchList(CommandSourceStack source) {
+    int webSwitchList(CommandSourceStack source) {
         String configured = RankBoardConfig.value("web-switcher-peers");
         source.sendSuccess(() -> Component.literal(configured.isBlank()
                 ? "未配置其他 RankBoard 网页。"
@@ -1160,7 +518,7 @@ public final class RankBoardMod implements ModInitializer {
         return configured.isBlank() ? 0 : configured.split(",").length;
     }
 
-    private int webSwitchStatus(CommandSourceStack source) {
+    int webSwitchStatus(CommandSourceStack source) {
         String name = RankBoardConfig.value("web-switcher-name");
         String weight = RankBoardConfig.value("web-switcher-weight");
         String peers = RankBoardConfig.value("web-switcher-peers");
@@ -1169,7 +527,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int setConfig(CommandSourceStack source, String key, String value) {
+    int setConfig(CommandSourceStack source, String key, String value) {
         if (!RankBoardConfig.isKnownOption(key)) {
             source.sendFailure(Component.literal("未知配置项：" + key));
             return 0;
@@ -1180,6 +538,7 @@ public final class RankBoardMod implements ModInitializer {
             if (key.equals("mod-whitelist-enabled")) {
                 LeaderboardState.get(source.getServer()).setWhitelistModeConfigured();
                 BoardService.refreshAll(source.getServer());
+                WebDashboard.invalidateRankings();
             }
             if (key.equals("scoreboard-name-color-enabled") || key.equals("player-name-color-render-mode")
                     || key.startsWith("metric-color-")) refreshColors(source.getServer());
@@ -1205,7 +564,7 @@ public final class RankBoardMod implements ModInitializer {
         return 0;
     }
 
-    private int reloadConfig(CommandSourceStack source) {
+    int reloadConfig(CommandSourceStack source) {
         RankBoardConfig.load(source.getServer());
         RankBoardLanguage.load(source.getServer());
         refreshColors(source.getServer());
@@ -1220,14 +579,14 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int clearRateLimits(CommandSourceStack source) {
+    int clearRateLimits(CommandSourceStack source) {
         int cleared = WebDashboard.clearRateLimits();
         source.sendSuccess(() -> Component.literal("已清除 " + cleared + " 个网页限流与 API 累计冷却记录。")
                 .withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
-    private int setLanguage(CommandSourceStack source, String language) {
+    int setLanguage(CommandSourceStack source, String language) {
         if (!(source.getEntity() instanceof ServerPlayer player)) {
             source.sendFailure(Component.literal("此设置仅限玩家使用 / This setting is for players only."));
             return 0;
@@ -1245,16 +604,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private LiteralArgumentBuilder<CommandSourceStack> languageDefaultCommand(String literal) {
-        return Commands.literal(literal)
-                .requires(source -> CommandPermissionCompat.has(source, 2))
-                .then(Commands.argument("code", StringArgumentType.word())
-                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(RankBoardLanguage.codes(), builder))
-                        .executes(context -> setDefaultLanguage(context.getSource(),
-                                StringArgumentType.getString(context, "code").toLowerCase(java.util.Locale.ROOT))));
-    }
-
-    private int setDefaultLanguage(CommandSourceStack source, String language) {
+    int setDefaultLanguage(CommandSourceStack source, String language) {
         if (!RankBoardLanguage.exists(language)) {
             source.sendFailure(Component.literal("未知语言包 / Unknown language pack: " + language));
             return 0;
@@ -1284,7 +634,7 @@ public final class RankBoardMod implements ModInitializer {
                         RankBoardLanguage.text(player, "language.default_tooltip")));
     }
 
-    private int languageStatus(CommandSourceStack source) {
+    int languageStatus(CommandSourceStack source) {
         if (!(source.getEntity() instanceof ServerPlayer player)) {
             source.sendFailure(Component.literal("此设置仅限玩家使用 / This setting is for players only."));
             return 0;
@@ -1302,13 +652,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private void sendLanguageHelp(CommandSourceStack source) {
-        if (source.getEntity() instanceof ServerPlayer) {
-            source.sendSuccess(() -> languageButtons("语言 / Language: "), false);
-        }
-    }
-
-    private static Component languageButtons(String heading) {
+    static Component languageButtons(String heading) {
         return Component.literal(heading).withStyle(ChatFormatting.GRAY)
                 .copy().append(clickable("[中文]", ChatFormatting.GOLD,
                         "/leaderboard language zh_cn", "使用中文聊天提示 / Use Chinese chat prompts"))
@@ -1383,7 +727,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private static Component clickable(String label, ChatFormatting color, String command, String hover) {
+    static Component clickable(String label, ChatFormatting color, String command, String hover) {
         return Component.literal(label).setStyle(TextCompat.interactive(Style.EMPTY.withColor(color), command, Component.literal(hover)));
     }
 
@@ -1391,23 +735,6 @@ public final class RankBoardMod implements ModInitializer {
         return source.getEntity() instanceof ServerPlayer player
                 ? RankBoardLanguage.text(player, key, arguments)
                 : RankBoardLanguage.defaultText(key, arguments);
-    }
-
-    private static String commandSyntax(CommandSourceStack source, String syntax) {
-        if (!(source.getEntity() instanceof ServerPlayer player)) return syntax;
-        return syntax
-                // Replace the words themselves, so union forms such as <榜单|all>
-                // and <地址|auto> are translated as well.
-                .replace("周期", RankBoardLanguage.text(player, "help.arg.period"))
-                .replace("榜单", RankBoardLanguage.text(player, "help.arg.metric"))
-                .replace("数量", RankBoardLanguage.text(player, "help.arg.limit"))
-                .replace("地址", RankBoardLanguage.text(player, "help.arg.address"))
-                .replace("名称", RankBoardLanguage.text(player, "help.arg.name"))
-                .replace("玩家", RankBoardLanguage.text(player, "help.arg.player"))
-                .replace("配置项", RankBoardLanguage.text(player, "help.arg.option"))
-                .replace("数值", RankBoardLanguage.text(player, "help.arg.value"))
-                .replace("值", RankBoardLanguage.text(player, "help.arg.value"))
-                .replace("颜色名", RankBoardLanguage.text(player, "help.arg.color"));
     }
 
     static String localizedMetric(CommandSourceStack source, Metric metric) {
@@ -1452,7 +779,7 @@ public final class RankBoardMod implements ModInitializer {
                 Style.EMPTY.withColor(RankBoardColors.renderedRgb(metric)), command, Component.literal(hover)));
     }
 
-    private static Component websiteButton(CommandSourceStack source) {
+    static Component websiteButton(CommandSourceStack source) {
         String address = RankBoardConfig.get().webAddress(source.getServer());
         if (!address.startsWith("http://") && !address.startsWith("https://")) address = "http://" + address;
         try {
@@ -1466,7 +793,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int setLookMenu(CommandSourceStack source, boolean enabled) {
+    int setLookMenu(CommandSourceStack source, boolean enabled) {
         try {
             ServerPlayer player = source.getPlayerOrException();
             LeaderboardState.get(source.getServer()).setLookMenuEnabled(player.getUUID(), enabled);
@@ -1481,7 +808,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int lookMenuStatus(CommandSourceStack source) {
+    int lookMenuStatus(CommandSourceStack source) {
         try {
             boolean personal = LeaderboardState.get(source.getServer())
                     .isLookMenuEnabled(source.getPlayerOrException().getUUID());
@@ -1495,7 +822,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int setJoinMenu(CommandSourceStack source, boolean enabled) {
+    int setJoinMenu(CommandSourceStack source, boolean enabled) {
         try {
             ServerPlayer player = source.getPlayerOrException();
             LeaderboardState.get(source.getServer()).setJoinMenuEnabled(player.getUUID(), enabled);
@@ -1509,7 +836,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int joinMenuStatus(CommandSourceStack source) {
+    int joinMenuStatus(CommandSourceStack source) {
         try {
             boolean personal = LeaderboardState.get(source.getServer())
                     .isJoinMenuEnabled(source.getPlayerOrException().getUUID());
@@ -1523,7 +850,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int setGlobalLookMenu(CommandSourceStack source, boolean enabled) {
+    int setGlobalLookMenu(CommandSourceStack source, boolean enabled) {
         try {
             RankBoardConfig.set(source.getServer(), "look-up-sneak-menu-enabled", Boolean.toString(enabled));
             LOOK_MENU_HELD.clear();
@@ -1537,13 +864,13 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int globalLookMenuStatus(CommandSourceStack source) {
+    int globalLookMenuStatus(CommandSourceStack source) {
         boolean enabled = RankBoardConfig.get().lookUpSneakMenuEnabled;
         source.sendSuccess(() -> Component.literal("全服抬头+蹲起菜单：" + (enabled ? "已开启" : "已关闭")), false);
         return enabled ? 1 : 0;
     }
 
-    private int setNameColor(CommandSourceStack source, String mode) {
+    int setNameColor(CommandSourceStack source, String mode) {
         try {
             String normalized = RankBoardConfig.set(source.getServer(), "scoreboard-name-color-enabled", mode);
             BoardService.refreshAll(source.getServer());
@@ -1556,28 +883,28 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int nameColorStatus(CommandSourceStack source) {
+    int nameColorStatus(CommandSourceStack source) {
         String mode = RankBoardConfig.get().nameColorMode.serialized;
         String render = RankBoardConfig.get().nameColorRenderMode.serialized;
         source.sendSuccess(() -> Component.literal("全服玩家名字颜色模式：" + mode + "；渲染：" + render), false);
         return RankBoardConfig.get().nameColorMode == RankBoardConfig.NameColorMode.DISABLED ? 0 : 1;
     }
 
-    private int showMetricLabel(CommandSourceStack source, Metric metric) {
+    int showMetricLabel(CommandSourceStack source, Metric metric) {
         source.sendSuccess(() -> Component.literal(metric.command + " = " + metric.label()), false);
         return 1;
     }
 
-    private int setMetricLabel(CommandSourceStack source, Metric metric, String value) {
+    int setMetricLabel(CommandSourceStack source, Metric metric, String value) {
         return saveMetricLabel(source, metric, value, "已设置");
     }
 
-    private int resetMetricLabel(CommandSourceStack source, Metric metric) {
+    int resetMetricLabel(CommandSourceStack source, Metric metric) {
         String key = "metric-label-" + metric.command;
         return saveMetricLabel(source, metric, RankBoardConfig.defaultValue(key), "已恢复默认");
     }
 
-    private int resetAllMetricLabels(CommandSourceStack source) {
+    int resetAllMetricLabels(CommandSourceStack source) {
         try {
             for (Metric metric : Metric.values()) {
                 String key = "metric-label-" + metric.command;
@@ -1592,7 +919,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int listMetricLabels(CommandSourceStack source) {
+    int listMetricLabels(CommandSourceStack source) {
         for (Metric metric : Metric.values()) {
             source.sendSuccess(() -> Component.literal(metric.command + " = " + metric.label()), false);
         }
@@ -1616,11 +943,11 @@ public final class RankBoardMod implements ModInitializer {
         WebDashboard.invalidateRankings();
     }
 
-    private int setMetricColor(CommandSourceStack source, Metric metric, String value) {
+    int setMetricColor(CommandSourceStack source, Metric metric, String value) {
         return saveMetricColor(source, metric, presetHex(value), "已设置");
     }
 
-    private int showColorPresets(CommandSourceStack source, Metric metric) {
+    int showColorPresets(CommandSourceStack source, Metric metric) {
         String current = RankBoardConfig.value("metric-color-" + metric.command);
         source.sendSuccess(() -> Component.literal(metric.label() + "当前颜色：")
                 .append(RankBoardColors.text(current, metric))
@@ -1640,7 +967,7 @@ public final class RankBoardMod implements ModInitializer {
         return COLOR_PRESETS.size();
     }
 
-    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
+    static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
     suggestColorPresets(com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
         String remaining = builder.getRemainingLowerCase();
         for (ColorPreset preset : COLOR_PRESETS) {
@@ -1658,12 +985,12 @@ public final class RankBoardMod implements ModInitializer {
         return value;
     }
 
-    private int resetMetricColor(CommandSourceStack source, Metric metric) {
+    int resetMetricColor(CommandSourceStack source, Metric metric) {
         String key = "metric-color-" + metric.command;
         return saveMetricColor(source, metric, RankBoardConfig.defaultValue(key), "已恢复默认");
     }
 
-    private int resetAllMetricColors(CommandSourceStack source) {
+    int resetAllMetricColors(CommandSourceStack source) {
         try {
             for (Metric metric : Metric.values()) {
                 String key = "metric-color-" + metric.command;
@@ -1678,7 +1005,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int listMetricColors(CommandSourceStack source) {
+    int listMetricColors(CommandSourceStack source) {
         for (Metric metric : Metric.values()) {
             String value = RankBoardConfig.value("metric-color-" + metric.command);
             Component entry = clickable("[" + metric.label() + " / " + metric.command + "] " + value,
@@ -1707,7 +1034,7 @@ public final class RankBoardMod implements ModInitializer {
         PlayerNameColors.refreshAll(server);
     }
 
-    private int setMetricDisplay(CommandSourceStack source, Metric metric, boolean enabled) {
+    int setMetricDisplay(CommandSourceStack source, Metric metric, boolean enabled) {
         LeaderboardState.get(source.getServer()).setMetricDisplayEnabled(metric, enabled);
         BoardService.refreshAll(source.getServer());
         WebDashboard.invalidateRankings();
@@ -1716,7 +1043,7 @@ public final class RankBoardMod implements ModInitializer {
     }
 
     /** Displays enabled metrics first and disabled metrics second, with one-click +/- toggles. */
-    private int metricToggleMenu(CommandSourceStack source) {
+    int metricToggleMenu(CommandSourceStack source) {
         LeaderboardState state = LeaderboardState.get(source.getServer());
         source.sendSuccess(() -> Component.literal("=== " + localized(source, "metric.toggle.heading") + " ===")
                 .withStyle(ChatFormatting.GOLD), false);
@@ -1753,97 +1080,13 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int metricDisplayStatus(CommandSourceStack source, Metric metric) {
+    int metricDisplayStatus(CommandSourceStack source, Metric metric) {
         boolean enabled = LeaderboardState.get(source.getServer()).isMetricDisplayEnabled(metric);
         source.sendSuccess(() -> Component.literal(metric.label() + " 显示：" + (enabled ? "已开启" : "已禁用")), false);
         return enabled ? 1 : 0;
     }
 
-    private int setWhitelistOnly(CommandSourceStack source, boolean enabled) {
-        LeaderboardState state = LeaderboardState.get(source.getServer());
-        state.setWhitelistOnly(enabled);
-        state.setWhitelistModeConfigured();
-        BoardService.refreshAll(source.getServer());
-        source.sendSuccess(() -> Component.literal(enabled
-                ? "排行榜已仅显示服务器白名单玩家。" : "排行榜已显示所有有统计数据的玩家。"), true);
-        return 1;
-    }
-
-    private int whitelistStatus(CommandSourceStack source) {
-        boolean enabled = LeaderboardState.get(source.getServer()).isWhitelistOnly();
-        source.sendSuccess(() -> Component.literal("排行榜白名单过滤：" + (enabled ? "已开启" : "已关闭")), false);
-        return enabled ? 1 : 0;
-    }
-
-    private int configureWhitelistMode(CommandSourceStack source, WhitelistMode mode) {
-        try {
-            LeaderboardState state = LeaderboardState.get(source.getServer());
-            switch (mode) {
-                case SERVER -> {
-                    state.setWhitelistOnly(true);
-                    RankBoardConfig.set(source.getServer(), "mod-whitelist-enabled", "false");
-                }
-                case MOD -> {
-                    state.setWhitelistOnly(false);
-                    RankBoardConfig.set(source.getServer(), "mod-whitelist-enabled", "true");
-                }
-                case NONE -> {
-                    state.setWhitelistOnly(false);
-                    RankBoardConfig.set(source.getServer(), "mod-whitelist-enabled", "false");
-                }
-            }
-            state.setWhitelistModeConfigured();
-            BoardService.refreshAll(source.getServer());
-            String description = switch (mode) {
-                case SERVER -> "服务器白名单";
-                case MOD -> "模组白名单";
-                case NONE -> "无白名单";
-            };
-            source.sendSuccess(() -> Component.literal("已选择：" + description + "。")
-                    .withStyle(ChatFormatting.GREEN), true);
-            sendWhitelistDataReadPrompt(source);
-            return 1;
-        } catch (java.io.IOException exception) {
-            source.sendFailure(Component.literal("白名单模式保存失败：" + exception.getMessage()));
-            return 0;
-        }
-    }
-
-    private int skipWhitelistDataRead(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("已保留当前榜单缓存；需要读取玩家统计文件时输入 /leaderboard cache reload。")
-                .withStyle(ChatFormatting.GRAY), false);
-        return 1;
-    }
-
-    private void sendWhitelistSetupPrompt(CommandSourceStack source) {
-        if (!CommandPermissionCompat.has(source, 2)
-                || !LeaderboardState.get(source.getServer()).needsWhitelistModeSetup()) return;
-        source.sendSuccess(() -> whitelistSetupButtons(source, "whitelist.first_heading"), false);
-    }
-
-    private static Component whitelistSetupButtons(CommandSourceStack source, String headingKey) {
-        return Component.literal(localized(source, headingKey)).withStyle(ChatFormatting.GRAY)
-                .copy().append(clickable("[" + localized(source, "whitelist.server") + "]", ChatFormatting.YELLOW,
-                        "/leaderboard whitelist setup server", localized(source, "whitelist.server_tooltip")))
-                .append(Component.literal(" "))
-                .append(clickable("[" + localized(source, "whitelist.mod") + "]", ChatFormatting.AQUA,
-                        "/leaderboard whitelist setup mod", localized(source, "whitelist.mod_tooltip")))
-                .append(Component.literal(" "))
-                .append(clickable("[" + localized(source, "whitelist.none") + "]", ChatFormatting.GREEN,
-                        "/leaderboard whitelist setup none", localized(source, "whitelist.none_tooltip")));
-    }
-
-    private void sendWhitelistDataReadPrompt(CommandSourceStack source) {
-        Component prompt = Component.literal(localized(source, "whitelist.read_prompt")).withStyle(ChatFormatting.GRAY)
-                .copy().append(clickable("[" + localized(source, "whitelist.read") + "]", ChatFormatting.GOLD,
-                        "/leaderboard cache reload", localized(source, "whitelist.read_tooltip")))
-                .append(Component.literal(" "))
-                .append(clickable("[" + localized(source, "whitelist.later") + "]", ChatFormatting.GRAY,
-                        "/leaderboard whitelist setup later", localized(source, "whitelist.later_tooltip")));
-        source.sendSuccess(() -> prompt, false);
-    }
-
-    private int setBotFilter(CommandSourceStack source, boolean enabled) {
+    int setBotFilter(CommandSourceStack source, boolean enabled) {
         LeaderboardState.get(source.getServer()).setBotFilterEnabled(enabled);
         BoardService.refreshAll(source.getServer());
         source.sendSuccess(() -> Component.literal(enabled
@@ -1851,13 +1094,13 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int botFilterStatus(CommandSourceStack source) {
+    int botFilterStatus(CommandSourceStack source) {
         boolean enabled = LeaderboardState.get(source.getServer()).isBotFilterEnabled();
         source.sendSuccess(() -> Component.literal("bot_ 前缀屏蔽：" + (enabled ? "已开启" : "已关闭")), false);
         return enabled ? 1 : 0;
     }
 
-    private int setCustomFilter(CommandSourceStack source, boolean enabled) {
+    int setCustomFilter(CommandSourceStack source, boolean enabled) {
         LeaderboardState.get(source.getServer()).setCustomPlayerFilterEnabled(enabled);
         BoardService.refreshAll(source.getServer());
         source.sendSuccess(() -> Component.literal(enabled
@@ -1865,13 +1108,13 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int customFilterStatus(CommandSourceStack source) {
+    int customFilterStatus(CommandSourceStack source) {
         boolean enabled = LeaderboardState.get(source.getServer()).isCustomPlayerFilterEnabled();
         source.sendSuccess(() -> Component.literal("未知历史玩家屏蔽：" + (enabled ? "已开启" : "已关闭")), false);
         return enabled ? 1 : 0;
     }
 
-    private int setOnlineFilter(CommandSourceStack source, boolean enabled) {
+    int setOnlineFilter(CommandSourceStack source, boolean enabled) {
         LeaderboardState.get(source.getServer()).setOnlineOnly(enabled);
         BoardService.refreshAll(source.getServer());
         source.sendSuccess(() -> Component.literal(enabled
@@ -1879,49 +1122,17 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int onlineFilterStatus(CommandSourceStack source) {
+    int onlineFilterStatus(CommandSourceStack source) {
         boolean enabled = LeaderboardState.get(source.getServer()).isOnlineOnly();
         source.sendSuccess(() -> Component.literal("仅显示在线玩家：" + (enabled ? "已开启" : "已关闭")), false);
         return enabled ? 1 : 0;
     }
 
-    private int modifyModWhitelist(CommandSourceStack source, boolean add, String player) {
-        try {
-            boolean changed = add ? RankBoardWhitelist.add(source.getServer(), player)
-                    : RankBoardWhitelist.remove(source.getServer(), player);
-            if (changed) BoardService.refreshAll(source.getServer());
-            source.sendSuccess(() -> Component.literal(changed
-                    ? (add ? "已添加到模组白名单：" : "已从模组白名单移除：") + player
-                    : (add ? "模组白名单中已存在：" : "模组白名单中未找到：") + player), true);
-            return changed ? 1 : 0;
-        } catch (IllegalArgumentException exception) {
-            source.sendFailure(Component.literal("模组白名单参数无效：" + exception.getMessage()));
-        } catch (java.io.IOException exception) {
-            source.sendFailure(Component.literal("模组白名单保存失败：" + exception.getMessage()));
-        }
-        return 0;
-    }
-
-    private int listModWhitelist(CommandSourceStack source) {
-        List<String> entries = RankBoardWhitelist.entries();
-        source.sendSuccess(() -> Component.literal("模组白名单（" + entries.size() + "）："
-                + (entries.isEmpty() ? "空" : String.join("，", entries))), false);
-        return entries.size();
-    }
-
-    private int reloadModWhitelist(CommandSourceStack source) {
-        RankBoardWhitelist.reload(source.getServer());
-        source.sendSuccess(() -> Component.literal("模组白名单已重新加载，共 "
-                + RankBoardWhitelist.entries().size() + " 项。"), true);
-        BoardService.refreshAll(source.getServer());
-        return 1;
-    }
-
-    private int setRecipientFilter(CommandSourceStack source, String mode) {
+    int setRecipientFilter(CommandSourceStack source, String mode) {
         return setConfig(source, "scoreboard-recipient-filter", mode);
     }
 
-    private int recipientFilterStatus(CommandSourceStack source) {
+    int recipientFilterStatus(CommandSourceStack source) {
         String mode = RankBoardConfig.get().recipientFilter.serialized;
         source.sendSuccess(() -> Component.literal("个人榜单接收过滤：" + mode
                 + "；whitelist/blacklist 使用 config/rankboard/rankboard-whitelist.json。")
@@ -1929,7 +1140,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int cacheStatus(CommandSourceStack source) {
+    int cacheStatus(CommandSourceStack source) {
         String status = StatReader.isChecking() ? "扫描中"
                 : StatReader.isLoadedFromPersistentCacheOnly() ? "已从持久缓存加载（启动时未扫描）"
                 : StatReader.isReady() ? "已完成" : "等待读取";
@@ -1939,58 +1150,14 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int reloadCache(CommandSourceStack source) {
+    int reloadCache(CommandSourceStack source) {
         StatReader.startWarmup(source.getServer());
         source.sendSuccess(() -> Component.literal("已开始读取 world/stats/*.json 并重建历史统计缓存，当前进度 " + StatReader.progress() + "。")
                 .withStyle(ChatFormatting.GRAY), true);
         return 1;
     }
 
-    private LiteralArgumentBuilder<CommandSourceStack> cacheCompareCommands() {
-        return Commands.literal("compare")
-                .executes(context -> CacheComparisonService.compare(context.getSource(), null))
-                .then(Commands.argument("player", StringArgumentType.word())
-                        .executes(context -> CacheComparisonService.compare(context.getSource(),
-                                StringArgumentType.getString(context, "player"))))
-                .then(Commands.literal("list")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
-                                        .executes(context -> CacheComparisonService.list(context.getSource(),
-                                                StringArgumentType.getString(context, "id"),
-                                                IntegerArgumentType.getInteger(context, "page"))))))
-                .then(Commands.literal("player")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("uuid", StringArgumentType.word())
-                                        .executes(context -> CacheComparisonService.player(context.getSource(),
-                                                StringArgumentType.getString(context, "id"),
-                                                StringArgumentType.getString(context, "uuid"))))))
-                .then(Commands.literal("apply-all")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .executes(context -> CacheComparisonService.prepareApplyAll(context.getSource(),
-                                        StringArgumentType.getString(context, "id")))))
-                .then(Commands.literal("apply-player")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("uuid", StringArgumentType.word())
-                                        .executes(context -> CacheComparisonService.prepareApplyPlayer(
-                                                context.getSource(), StringArgumentType.getString(context, "id"),
-                                                StringArgumentType.getString(context, "uuid"))))))
-                .then(Commands.literal("confirm-all")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .executes(context -> CacheComparisonService.confirmAll(context.getSource(),
-                                        StringArgumentType.getString(context, "id")))))
-                .then(Commands.literal("confirm-player")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("uuid", StringArgumentType.word())
-                                        .executes(context -> CacheComparisonService.confirmPlayer(
-                                                context.getSource(), StringArgumentType.getString(context, "id"),
-                                                StringArgumentType.getString(context, "uuid"))))))
-                .then(Commands.literal("cancel")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .executes(context -> CacheComparisonService.cancel(context.getSource(),
-                                        StringArgumentType.getString(context, "id")))));
-    }
-
-    private int cacheThreadsStatus(CommandSourceStack source) {
+    int cacheThreadsStatus(CommandSourceStack source) {
         int configured = RankBoardConfig.get().historyScanThreads;
         int resolved = StatReader.resolvedScanThreads();
         source.sendSuccess(() -> Component.literal("历史扫描线程：配置 " + configured + "，实际使用 " + resolved
@@ -1999,7 +1166,7 @@ public final class RankBoardMod implements ModInitializer {
         return 1;
     }
 
-    private int setCacheThreads(CommandSourceStack source, int requested) {
+    int setCacheThreads(CommandSourceStack source, int requested) {
         try {
             String saved = RankBoardConfig.set(source.getServer(), "history-scan-threads", Integer.toString(requested));
             int resolved = StatReader.resolvedScanThreads();
@@ -2014,7 +1181,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int show(CommandSourceStack source, Period period, Metric metric, int limit) {
+    int show(CommandSourceStack source, Period period, Metric metric, int limit) {
         try {
             if (!StatReader.isReady()) {
                 source.sendSuccess(() -> Component.literal("权威扫描进行中（" + StatReader.progress()
@@ -2051,7 +1218,7 @@ public final class RankBoardMod implements ModInitializer {
         }
     }
 
-    private int exportRanking(CommandSourceStack source, Period period, Metric metric) {
+    int exportRanking(CommandSourceStack source, Period period, Metric metric) {
         if (!LeaderboardState.get(source.getServer()).isMetricDisplayEnabled(metric)) {
             source.sendFailure(Component.literal(metric.label() + " 已被 OP 禁止显示，无法导出。"));
             return 0;
@@ -2205,7 +1372,6 @@ public final class RankBoardMod implements ModInitializer {
     private static long bedrockBroken(ServerPlayer player) {
         return LeaderboardState.get(PlayerCompat.server(player)).customMetric(player.getUUID(), Metric.BEDROCK_BROKEN);
     }
-    private enum WhitelistMode { SERVER, MOD, NONE }
     @FunctionalInterface interface Counter { long read(ServerPlayer player); }
     record Entry(UUID uuid, String name, long value) { }
     private record ColorPreset(String key, String label, ChatFormatting formatting) {
